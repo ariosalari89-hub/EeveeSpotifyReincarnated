@@ -1081,14 +1081,22 @@ window.runSpicyTransitionChecks = async function (phase) {
       }));
   const seekHolds = [], seekHoldDetails = [];
   for (const [positionMs, index] of [[21900,10], [31900,15]]) {
+    const cadenceBeforeMs = await waitForSteadyFrames();
     const observedAt = performance.now();
     SpicyQA.observe({ ...paused, positionMs, durationMs: 60000 });
-    await wait(280);
+    // This assertion is about the painted frame. A 280 ms timer may execute
+    // before WebKit advances computed style for that frame. Sample the first
+    // actual frame at the same elapsed time, retaining the exact opacity test.
+    const frameTimes = [];
+    do {
+      await frame();
+      frameTimes.push(performance.now() - observedAt);
+    } while (frameTimes.at(-1) < 280);
     const leads = [...document.querySelectorAll('.lyric-line.lead')];
     const bright = leads.filter(line => [...line.querySelectorAll('.token')].every(token =>
       token.style.getPropertyValue('--fill') === '100.00%' && brightToken(token)));
     seekHolds.push(bright.length === 1 && bright[0] === leads[index] && !document.querySelector('#lyrics [aria-current]'));
-    seekHoldDetails.push({positionMs,index,elapsedMs:performance.now()-observedAt,
+    seekHoldDetails.push({positionMs,index,cadenceBeforeMs,frameTimes,elapsedMs:performance.now()-observedAt,
       bright:bright.map(line=>leads.indexOf(line)),
       active:leads.filter(line=>line.hasAttribute('aria-current')).map(line=>leads.indexOf(line)),
       held:leads.filter(line=>line.classList.contains('preview-held')).map(line=>leads.indexOf(line)),
