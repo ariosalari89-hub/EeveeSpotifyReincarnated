@@ -132,6 +132,9 @@ for ((iteration = 1; iteration <= QA_POLLS; ++iteration)); do
     if [ "$QA_PROGRESS" != "$QA_LAST_PROGRESS" ]; then
       printf '%s\n' "$QA_PROGRESS"
       cp "$CONTAINER/Documents/qa-progress.txt" "$RUNNER_TEMP/spicy-ios-qa-progress.txt"
+      for image in "$CONTAINER/Documents/qa-"*.png; do
+        [ ! -s "$image" ] || [ -f "$RUNNER_TEMP/$(basename "$image")" ] || cp "$image" "$RUNNER_TEMP/"
+      done
       for QA_RENDERER_REPORT in qa-renderer-baseline.json qa-renderer-results.json; do
         if [ -s "$CONTAINER/Documents/$QA_RENDERER_REPORT" ]; then
           cp "$CONTAINER/Documents/$QA_RENDERER_REPORT" "$RUNNER_TEMP/$QA_RENDERER_REPORT"

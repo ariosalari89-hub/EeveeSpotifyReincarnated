@@ -831,24 +831,40 @@ struct QAFailure: Error { let message: String }
     #if arch(x86_64) && targetEnvironment(simulator)
     // A fresh Intel simulator can spend longer than the complete recovery
     // window bringing up its shared WebKit services for the very first time.
-    // Verify that the simulator can render a trivial, unrelated local page
-    // before starting any app host. No production timer or check is changed.
+    // Get WebKit's file and GPU services running before attaching any host.
+    // Two independent WKWebsiteDataStores start at once in the settings test.
+    // Test that the machine can start a pair of local pages within the
+    // production single-attempt limit. No production timer or check changes.
     private func checkSimulatorWebKit() async throws {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        let probe = WKWebView(frame: CGRect(x: 0, y: 0, width: 32, height: 32), configuration: configuration)
-        source.view.addSubview(probe)
-        defer { probe.removeFromSuperview() }
-        let start = ProcessInfo.processInfo.systemUptime
-        probe.loadHTMLString("<html><body><p id='probe'>Ready</p></body></html>", baseURL: nil)
-        while ProcessInfo.processInfo.systemUptime - start < 90 {
-            if (try? await probe.evaluateJavaScript("document.getElementById('probe')?.textContent === 'Ready'")) as? Bool == true {
-                checks.append("Intel simulator WebKit preflight completed after \(ProcessInfo.processInfo.systemUptime - start)s")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("webkit-test.html")
+        try "<html><body><p id='probe'>Ready</p></body></html>".write(to: file, atomically: true, encoding: .utf8)
+        let began = ProcessInfo.processInfo.systemUptime
+        while ProcessInfo.processInfo.systemUptime - began < 240 {
+            let start = ProcessInfo.processInfo.systemUptime
+            let probes = (0..<2).map { index -> WKWebView in
+                let config = WKWebViewConfiguration()
+                config.websiteDataStore = .nonPersistent()
+                let view = WKWebView(frame: CGRect(x: 0, y: 100 + 160 * index, width: 320, height: 150), configuration: config)
+                source.view.addSubview(view)
+                view.loadFileURL(file, allowingReadAccessTo: file.deletingLastPathComponent())
+                return view
+            }
+            defer { probes.forEach { $0.removeFromSuperview() } }
+            for view in probes {
+                while ProcessInfo.processInfo.systemUptime - start < 90 {
+                    if (try? await view.evaluateJavaScript("document.getElementById('probe')?.textContent")) as? String == "Ready" { break }
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                }
+            }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            checkpoint("Intel simulator opened two test pages in \(elapsed)s")
+            if elapsed < 4 {
+                checks.append("Intel simulator two-page WebKit preflight completed in \(elapsed)s")
                 return
             }
-            try await Task.sleep(nanoseconds: 200_000_000)
+            try await Task.sleep(nanoseconds: 2_000_000_000)
         }
-        throw QAFailure(message: "the Intel simulator could not open a standalone local WebKit page")
+        throw QAFailure(message: "the Intel simulator could not start WebKit within a single app attempt")
     }
     #endif
 
@@ -865,11 +881,11 @@ struct QAFailure: Error { let message: String }
             checkpoint("starting native availability")
             try await testNativeAvailability()
             checkpoint("native availability and actual display capture passed")
-            // Keep the isolated renderer assertions independent of the later
-            // external display-capture handshake and native lifecycle fixtures.
+            #if !arch(x86_64)
             try await testRendererTransitions(baseline: true)
             try await testRendererTransitions(baseline: false)
             checkpoint("current WebKit transitions finished with \(rendererFailures.count) failures; testing independent UIKit lifecycle")
+            #endif
             SpicyLyricsFullscreenCoordinator.shared.attach(to: source)
             guard let preparing = scene.keyWindow, preparing.rootViewController !== source,
                   preparing.rootViewController?.view.subviews.count == 2 else {
@@ -958,6 +974,13 @@ struct QAFailure: Error { let message: String }
             checks.append("close disposes persistent window and restores original window in \(ProcessInfo.processInfo.systemUptime - closeStarted)s")
             checkpoint("fullscreen close passed; starting embedded lifecycle")
             try await testEmbeddedSurfaces()
+            #if arch(x86_64)
+            // Capture the native card checks before running the isolated
+            // renderer suite, which creates dozens of WebKit processes.
+            checkpoint("native lifecycle passed; starting isolated renderer checks")
+            try await testRendererTransitions(baseline: true)
+            try await testRendererTransitions(baseline: false)
+            #endif
             checkpoint("embedded lifecycle passed; finishing suite")
             guard rendererFailures.isEmpty else {
                 throw QAFailure(message: rendererFailures.joined(separator: "; "))

@@ -217,8 +217,8 @@ jobs:
 
       - name: Build .deb (rootless)
         id: package
-        # Compile the package before starting the simulator. Only upload
-        # after all native and WebKit checks have passed.
+        # Keep the compiled dependency available for archive and link checks
+        # while the simulator suite runs. The release still requires every check.
         if: ${{ !inputs.qa_only }}
         env:
           REPO_SLUG: ${{ github.repository }}
@@ -236,6 +236,15 @@ jobs:
           [ -n "$DEB_PATH" ] || { echo "deb not produced" >&2; exit 1; }
           echo "DEB_PATH=$DEB_PATH"   >> $GITHUB_ENV
           echo "DEB_NAME=$(basename "$DEB_PATH")" >> $GITHUB_ENV
+
+      - name: Stage compiled dependency for offline verification
+        if: ${{ !inputs.qa_only && inputs.ipa_url == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Verification-only-deb
+          path: ${{ env.DEB_PATH }}
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Test Spicy Lyrics in iOS WebKit and UIKit
         if: ${{ !cancelled() && (steps.package.outcome == 'success' || (inputs.qa_only && !startsWith(inputs.qa_scope, 'local_audio'))) }}
