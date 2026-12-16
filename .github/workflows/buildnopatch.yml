@@ -18,6 +18,7 @@ on:
         type: choice
         options:
           - macos-latest
+          - macos-15
           - macos-26-intel
         default: macos-latest
       qa_scope:
@@ -79,7 +80,7 @@ jobs:
             ${{ runner.temp }}/eevee-cache-result.txt
   build:
     if: ${{ inputs.qa_scope != 'lyrics_service' }}
-    runs-on: ${{ inputs.mac_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-latest' }}
+    runs-on: ${{ inputs.mac_host == 'macos-26-intel' && 'macos-26-intel' || inputs.mac_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
