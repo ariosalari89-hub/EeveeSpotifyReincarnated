@@ -229,6 +229,9 @@ jobs:
             ${{ runner.temp }}/qa-inline.png
             ${{ runner.temp }}/qa-embedded-context.png
             ${{ runner.temp }}/qa-card-bleed.png
+            ${{ runner.temp }}/qa-card-plain.png
+            ${{ runner.temp }}/qa-card-glass.png
+            ${{ runner.temp }}/qa-player-menu.png
             ${{ runner.temp }}/qa-availability.png
             ${{ runner.temp }}/qa-availability-screen.png
             ${{ runner.temp }}/qa-caption-after-skip.png

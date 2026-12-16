@@ -16,6 +16,7 @@ xcrun swiftc -swift-version 5 -target "$METADATA_TARGET" -sdk "$METADATA_SDK" \
   Sources/EeveeSpotify/Lyrics/SpicyLyricsPlaybackClock.swift \
   Sources/EeveeSpotify/Lyrics/SpicyLyricsAudioAnalysis.swift \
   Sources/EeveeSpotify/Lyrics/SpicyLyricsPlaybackBridge.swift \
+  Sources/EeveeSpotify/SponsorBlock/PlaybackObserver.swift \
   Tests/SpicyLyricsPlaybackBridge/main.swift "$METADATA_QA_DIR/SpicyLyricsNativeControls.o" \
   "$METADATA_QA_DIR/spotify-command-boundary.o" -o "$METADATA_QA_DIR/metadata-tests"
 xcrun simctl spawn "$1" "$METADATA_QA_DIR/metadata-tests" | tee "$RUNNER_TEMP/spicy-metadata-qa-result.txt"

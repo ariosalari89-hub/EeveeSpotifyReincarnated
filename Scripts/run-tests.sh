@@ -32,6 +32,9 @@ for main_swift in Tests/*/main.swift; do
         SpicyLyricsPlaybackClock|SpicyLyricsRequestConsumers|SpicyLyricsAudioAnalysis)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/$suite_name.swift")
             ;;
+        StreamingQuality)
+            extra_sources+=("Sources/EeveeSpotify/Player/StreamingQuality.swift")
+            ;;
         SpicyLyricsNativePreview)
             extra_sources+=("Sources/EeveeSpotify/Lyrics/SpicyLyricsNativePreview.swift"
                 "Tests/SpicyLyricsIOS/NativeScrollFeedFixture.swift")

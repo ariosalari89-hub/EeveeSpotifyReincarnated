@@ -11,6 +11,18 @@ class PreferencesCrossfadeHook: ClassHook<NSObject> {
     typealias Group = EeveeCrossfadePrefGroup
     static let targetName = "_TtC31Preferences_CorePreferencesImpl28SPTPreferencesImplementation"
 
+    func audioPlayBitrate() -> Int {
+        let result = orig.audioPlayBitrate()
+        StreamingQuality.received(preferences: target)
+        return result
+    }
+
+    func audioPlayBitrateNonMetered() -> Int {
+        let result = orig.audioPlayBitrateNonMetered()
+        StreamingQuality.received(preferences: target)
+        return result
+    }
+
     func setAudioCrossfadeTime(_ value: Int) {
         orig.setAudioCrossfadeTime(value)
         orig.setAudioCrossfade(value > 0)
@@ -40,4 +52,30 @@ func activateEeveeCrossfadeForce() {
         return
     }
     EeveeCrossfadePrefGroup().activate()
+    if let cls = NSClassFromString(StreamingPreferencesServiceHook.targetName),
+       class_getInstanceMethod(cls, NSSelectorFromString("preferences")) != nil,
+       class_getInstanceMethod(cls, NSSelectorFromString("corePreferences")) != nil {
+        StreamingPreferencesServiceGroup().activate()
+    }
+}
+
+struct StreamingPreferencesServiceGroup: HookGroup {}
+
+// Capture the existing preferences instance during normal playback setup,
+// even before the user opens Media Quality.
+class StreamingPreferencesServiceHook: ClassHook<NSObject> {
+    typealias Group = StreamingPreferencesServiceGroup
+    static let targetName = "_TtC31Preferences_CorePreferencesImpl26CorePreferencesServiceImpl"
+
+    func preferences() -> NSObject {
+        let preferences = orig.preferences()
+        StreamingQuality.received(preferences: preferences)
+        return preferences
+    }
+
+    func corePreferences() -> NSObject {
+        let preferences = orig.corePreferences()
+        StreamingQuality.received(preferences: preferences)
+        return preferences
+    }
 }

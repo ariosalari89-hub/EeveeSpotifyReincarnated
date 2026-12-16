@@ -288,6 +288,19 @@ final class SpicyLyricsPlaybackBridge {
         }
     }
 
+    // Never use the last lyric request to choose the song for a download.
+    func currentDownloadTrackID() -> String? {
+        guard let player = authoritativePlayer(), let state = stateObject(from: player),
+              let track = safeRead(state, key: "track") as AnyObject?,
+              let uri = extractURI(from: track), uri.hasPrefix("spotify:track:"),
+              safeBool(track, key: "isAd") != true else { return nil }
+        let id = String(uri.dropFirst("spotify:track:".count))
+        guard id.utf8.count == 22, id.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+        }) else { return nil }
+        return id
+    }
+
     private func authoritativePlayer() -> AnyObject? {
         precondition(Thread.isMainThread)
         let typedPlayer = statefulPlayer.map { $0 as AnyObject }

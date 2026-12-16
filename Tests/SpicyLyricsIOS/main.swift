@@ -461,6 +461,48 @@ struct QAFailure: Error { let message: String }
             throw QAFailure(message: "full-card backdrop changed lyric bounds, native header interaction or rounded clipping: aligned=\(contentAligned), contentHit=\(String(describing: contentHit)), expandHit=\(String(describing: expandHit))")
         }
         checks.append("full-card artwork preserves native header/expand hit testing, rounded clipping and inner lyric geometry")
+        // Newer player layouts can put the rounded surface behind a transparent,
+        // square, unclipped CardView. A full-frame renderer must clip itself.
+        let savedBackground = cardShell.backgroundColor
+        cardShell.backgroundColor = .clear
+        cardShell.gradientLayer.isHidden = true
+        cardShell.layer.cornerRadius = 0
+        cardShell.clipsToBounds = false
+        let marker = UIView(frame: cardShell.frame)
+        marker.backgroundColor = .magenta
+        root.view.insertSubview(marker, belowSubview: cardShell)
+        func verifyCorners(_ name: String) throws {
+            cardShell.setNeedsLayout()
+            cardShell.layoutIfNeeded()
+            let frame = cardWeb.convert(cardWeb.bounds, to: cardShell)
+            let host = cardWeb.superview
+            guard host?.clipsToBounds == true, (host?.layer.cornerRadius ?? 0) >= 16,
+                  abs(frame.minY) < 1, abs(frame.height - cardShell.bounds.height) < 1,
+                  header.alpha == 1, expandHit?.isDescendant(of: header) == true else {
+                throw QAFailure(message: "\(name) preview exposes a square edge or covers the header")
+            }
+            let image = UIGraphicsImageRenderer(size: cardShell.bounds.size).image { _ in
+                root.view.drawHierarchy(in: root.view.bounds.offsetBy(dx: -cardShell.frame.minX, dy: -cardShell.frame.minY),
+                                        afterScreenUpdates: true)
+            }
+            try image.pngData()?.write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("qa-card-\(name).png"))
+            checks.append("\(name) preview clips itself when the native card has no rounded mask")
+        }
+        try verifyCorners("plain")
+        if #available(iOS 26.0, *) {
+            let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            glass.cornerConfiguration = .uniformCorners(radius: .fixed(16))
+            glass.frame = marker.bounds
+            marker.addSubview(glass)
+            try verifyCorners("glass")
+            glass.removeFromSuperview()
+        }
+        marker.removeFromSuperview()
+        cardShell.backgroundColor = savedBackground
+        cardShell.gradientLayer.isHidden = false
+        cardShell.layer.cornerRadius = 18
+        cardShell.clipsToBounds = true
         cardShell.frame.size.height = 424
         cardShell.setNeedsLayout(); cardShell.layoutIfNeeded()
         for _ in 0..<30 {

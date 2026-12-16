@@ -209,7 +209,14 @@ private final class SpicyLyricsEmbeddedHost {
         controller.view.backgroundColor = .clear
         controller.view.accessibilityLabel = surface == .card ? "Spicy Lyrics preview" : "Current lyric"
         controller.view.frame = container.bounds
-        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // A card's parent is only the lyric slot. Its size is not the
+        // backdrop's size, especially during rotation or a header change.
+        controller.view.autoresizingMask = surface == .card ? [] : [.flexibleWidth, .flexibleHeight]
+        if surface == .card {
+            controller.view.clipsToBounds = true
+            controller.view.layer.cornerCurve = .continuous
+            controller.view.layer.cornerRadius = 16
+        }
         if let owner = owningController(container) { owner.addChild(controller) }
         container.addSubview(controller.view)
         controller.didMove(toParent: controller.parent)
@@ -290,6 +297,9 @@ private final class SpicyLyricsEmbeddedHost {
               header.isDescendant(of: card), !header.isDescendant(of: container) else {
             restoreCardPresentation()
             controller.view.frame = container.bounds
+            if surface == .card {
+                controller.view.layer.cornerRadius = container.layer.cornerRadius > 0 ? container.layer.cornerRadius : 16
+            }
             renderer?.setContentFrame(nil)
             return
         }
@@ -311,10 +321,16 @@ private final class SpicyLyricsEmbeddedHost {
             if !overflowPath.contains(where: { $0.view === view }) { overflowPath.append(NativeClip(view)) }
         }
         overflowPath.forEach { $0.allowBackgroundOverflow() }
-        // Only drawing extends beyond the content slot. UIKit still limits hit
-        // testing to that slot, and the native outer card owns rounded clipping.
-        controller.view.frame = container.convert(card.bounds, from: card)
-        renderer?.setContentFrame(controller.view.convert(container.bounds, from: container))
+        // Some layouts round only the gradient or the glass pane behind the
+        // card. Clip our own WebKit host even if the native card has no mask.
+        // Use bounds and center because frame can drift during transforms.
+        let backdrop = controller.view!
+        let radius = card.layer.cornerRadius
+        backdrop.layer.cornerCurve = radius > 0 ? card.layer.cornerCurve : .continuous
+        backdrop.layer.cornerRadius = radius > 0 ? radius : 16
+        backdrop.bounds = CGRect(origin: .zero, size: card.bounds.size)
+        backdrop.center = container.convert(CGPoint(x: card.bounds.midX, y: card.bounds.midY), from: card)
+        renderer?.setContentFrame(backdrop.convert(container.bounds, from: container))
     }
 
     @discardableResult

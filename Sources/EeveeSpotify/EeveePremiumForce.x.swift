@@ -157,6 +157,7 @@ class CoreProductStateHook: ClassHook<NSObject> {
     static let targetName = "SPTCoreProductState"
 
     func setOriginalValues(_ dict: NSDictionary) {
+        StreamingQuality.received(product: dict)
         passiveLogProductState("setOriginal", dict)
         orig.setOriginalValues(enableDictRewrite ? rewritePremiumDict(dict) : dict)
     }
@@ -167,6 +168,7 @@ class CoreProductStateHook: ClassHook<NSObject> {
     }
 
     func initWithValuesDict(_ dict: NSDictionary, scheduler: UnsafeRawPointer) -> Any {
+        StreamingQuality.received(product: dict)
         let d = enableDictRewrite ? rewritePremiumDict(dict) : dict
         return orig.initWithValuesDict(d, scheduler: scheduler)
     }
@@ -197,6 +199,7 @@ class CoreProductStateHook: ClassHook<NSObject> {
 
     func valuesDictFromMap(_ map: UnsafeRawPointer) -> NSDictionary {
         let d = orig.valuesDictFromMap(map)
+        StreamingQuality.received(product: d)
         return enableDictRewrite ? rewritePremiumDict(d) : d
     }
 

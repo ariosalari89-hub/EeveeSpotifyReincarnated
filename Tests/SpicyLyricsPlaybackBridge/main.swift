@@ -11,6 +11,10 @@ var capturedArtistName: String?
 var capturedTrackId: String?
 var spotifyAccessToken: String?
 func writeDebugLog(_ message: String) { print(message) }
+final class SponsorBlockSkipper {
+    static let shared = SponsorBlockSkipper()
+    func processStateChange(player: AnyObject, state: AnyObject) {}
+}
 
 @objc final class MetadataTrack: NSObject {
     @objc dynamic var URI: NSURL
@@ -69,7 +73,9 @@ let track = MetadataTrack(id: "metadata-a", metadata: [
     "image_xlarge_url": "spotify:image:0123456789abcdef"
 ])
 let player = MetadataPlayer(state: MetadataState(track: track))
-bridge.processStateChange(player: player, state: player.state)
+let observer = EeveeSponsorBlockObserver()
+observer.esperantoPlayer = player
+observer.didChangeState(player.state)
 let payload = bridge.sessionPayload()
 let presentation = payload?["track"] as? [String: Any] ?? [:]
 let pass = presentation["title"] as? String == "Current song"
@@ -131,4 +137,12 @@ let coherentOff = offSnapshot["shuffleMode"] as? String == "off"
     && offSnapshot["shuffleEnabled"] as? Bool == false
 print("\(coherentOff ? "PASS" : "FAIL") native three-state Off reaches the renderer without stale snapshot reconstruction")
 print("mode=\(offSnapshot["shuffleMode"] ?? "nil") enabled=\(offSnapshot["shuffleEnabled"] ?? "nil")")
-exit(coherentOff ? 0 : 1)
+guard coherentOff else { exit(1) }
+let playableID = "3N1zlgIGnFcnNiTuDaeYzy"
+emptyNext.URI = NSURL(string: "spotify:track:" + playableID)!
+guard bridge.currentDownloadTrackID() == playableID else { exit(1) }
+for kind in ["episode", "local", "ad", "show", "album"] {
+    emptyNext.URI = NSURL(string: "spotify:\(kind):" + playableID)!
+    guard bridge.currentDownloadTrackID() == nil else { exit(1) }
+}
+print("PASS download identity reads the live player and excludes local songs, ads, podcasts and albums")
