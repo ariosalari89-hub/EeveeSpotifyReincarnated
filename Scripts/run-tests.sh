@@ -10,6 +10,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 echo "==> [1/3] Running ResolveConfigurationSnapshot test..."
 python3 Tests/ResolveConfigurationSnapshot/test.py
 python3 Tests/NativeLyricsOfflineCache/test.py
+python3 Tests/LocalAudioLocalization/test.py
 
 echo "==> [2/3] Compiling and running Swift test suites..."
 for main_swift in Tests/*/main.swift; do
@@ -23,13 +24,9 @@ for main_swift in Tests/*/main.swift; do
             # buildnopatch.yml runs these before this suite on the same runner.
             continue
             ;;
-        LocalAudioImport|LocalAudioNativeArtwork|LocalAudioIOS|SpicyLyricsIOS)
+        LocalAudioImport|LocalAudioNativeArtwork|LocalAudioIOS|SpicyLyricsIOS|SpicyLyricsPlaybackBridge)
             # These require their native C/AVFoundation or UIKit/WebKit harnesses.
             # buildnopatch.yml runs them after these Foundation suites.
-            continue
-            ;;
-        SpicyLyricsPlaybackBridge)
-            bash Tests/SpicyLyricsPlaybackBridge/run.sh
             continue
             ;;
         SpicyLyricsPlaybackClock|SpicyLyricsRequestConsumers|SpicyLyricsAudioAnalysis)
