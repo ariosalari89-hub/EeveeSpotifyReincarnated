@@ -204,6 +204,7 @@
       this.artwork = "";
       this.dominantColor = "";
       this.artworkLoaded = false;
+      this.sampledArtworkPalette = false;
       this.artworkRequest = 0;
       this.enabled = true;
       this.playing = false;
@@ -309,15 +310,26 @@
 
     setArtwork(url, dominantColor = "") {
       if (this.artwork === url && this.dominantColor === dominantColor) return;
+      const sameArtwork = this.artwork === url;
+      const hex = /^#?([0-9a-f]{6})$/i.exec(dominantColor)?.[1];
+      const fallback = hex ? [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16)) : null;
+      if (sameArtwork && url) {
+        this.dominantColor = dominantColor;
+        if (!this.sampledArtworkPalette) {
+          this.palette = fallback ? [fallback, fallback.map(c => Math.round(c * .6))] : [];
+          this.gradientPalette = this.palette;
+          this.paint();
+        }
+        return;
+      }
       this.artwork = url;
       this.dominantColor = dominantColor;
       const request = ++this.artworkRequest;
       this.artworkLoaded = false;
+      this.sampledArtworkPalette = false;
       // Match the PC handoff: keep the painted texture moving while the next
       // real cover decodes, then crossfade. A truly missing cover clears now.
       if (!url) this.gradient.setImage(null);
-      const hex = /^#?([0-9a-f]{6})$/i.exec(dominantColor)?.[1];
-      const fallback = hex ? [0, 2, 4].map(index => parseInt(hex.slice(index, index + 2), 16)) : null;
       this.palette = fallback ? [fallback, fallback.map(c => Math.round(c * .6))] : [];
       this.gradientPalette = this.palette;
       this.paint();
@@ -329,6 +341,7 @@
       image.onload = () => {
         if (request !== this.artworkRequest) return;
         const sampled = this.colorsFrom(image);
+        this.sampledArtworkPalette = sampled.length > 0;
         if (sampled.length) this.palette = sampled;
         const accents = this.colorsFrom(image, true);
         if (accents.length) this.gradientPalette = accents;
@@ -711,6 +724,10 @@
       lastEndMs: timedLines[timedLines.length - 1]?.end ?? -1
     });
     requestAnimationFrame(() => {
+      if (state.surface === "inline") {
+        dom.scroller.style.scrollBehavior = "auto";
+        dom.scroller.scrollTop = 0;
+      }
       fitWordGroups();
       updateLyrics(positionNow(), true);
     });
@@ -1316,7 +1333,7 @@
   dom.scroller.addEventListener("click", (event) => {
     // Timed lyric buttons handle themselves. Untimed text, empty preview
     // space and interludes must still open the readable full-screen surface.
-    if (state.surface !== "fullscreen" && !event.target.closest("button")) post("openFullscreen");
+    if (state.surface !== "fullscreen" && !event.target.closest("button, a, .lyrics-credit")) post("openFullscreen");
   });
   dom.scroller.addEventListener("keydown", (event) => {
     if (state.surface !== "fullscreen" && event.target === dom.scroller && event.key === "Enter") {
@@ -1353,6 +1370,8 @@
       const active = state.lines[state.activeLine]?.element;
       const rect = active?.getBoundingClientRect();
       const bounds = dom.scroller.getBoundingClientRect();
+      const credit = dom.lyrics.querySelector(".lyrics-credit")?.getBoundingClientRect();
+      if (credit && credit.top < bounds.bottom && credit.bottom > bounds.top) return;
       if (rect && (rect.bottom < bounds.top || rect.top > bounds.bottom)) scrollToLine(state.activeLine);
     }
   }, { passive: true });

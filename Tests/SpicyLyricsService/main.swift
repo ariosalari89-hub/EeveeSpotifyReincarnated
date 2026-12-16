@@ -184,4 +184,53 @@ verify("download server failures remain retryable instead of becoming missing ly
     } catch let error as LyricsProviderHTTPError { return error.status == 500 }
     catch { return false }
 }
+verify("refresh failures and lower-quality answers preserve synced lyrics") {
+    let repo = repository("refresh")
+    ServiceFixture.handler = { _ in (200, response, [:]) }
+    let original = try repo.rendererPayloadData(for: track)
+    let staticData = try JSONSerialization.data(withJSONObject: ["Type": "Static", "Lines": [["Text": "Short fallback"]]])
+    for (status, data) in [(200, staticData), (500, Data()), (404, Data())] {
+        ServiceFixture.handler = { _ in (status, data, [:]) }
+        let refreshed = try repo.rendererPayloadData(for: track, forceRefresh: true)
+        if refreshed != original { return false }
+    }
+    return true
+}
+for status in [401, 403, 404, 500, 503, 429] {
+    verify("HTTP \(status) has the correct retry and missing-song cache behavior") {
+        let repo = repository("status-\(status)")
+        let before = ServiceFixture.requests.count
+        ServiceFixture.handler = { _ in (status, Data(), ["Retry-After": "60"]) }
+        for _ in 0..<2 {
+            do { _ = try repo.rendererPayloadData(for: track); return false }
+            catch {
+                let message = SpicyLyricsRepository.failureMessage(for: error)
+                if status == 404 && !message.contains("No lyrics") { return false }
+                if [401, 403].contains(status) && !message.contains("API key") { return false }
+                if status != 404, case LyricsError.noSuchSong = error { return false }
+            }
+        }
+        return ServiceFixture.requests.count == before + (status == 404 ? 1 : 2)
+    }
+}
+verify("a cached document for another track is replaced before display") {
+    let repo = repository("wrong-track")
+    let directory = root.appendingPathComponent("wrong-track")
+    var wrong = body
+    wrong["id"] = "0000000000000000000002"
+    let wrongData = try JSONSerialization.data(withJSONObject: wrong)
+    let envelope = try JSONSerialization.data(withJSONObject: [
+        "schemaVersion": 2, "storedAt": Date().timeIntervalSince1970, "status": 200,
+        "payload": wrongData.base64EncodedString(), "lyricsType": "Syllable", "entryCount": 1
+    ])
+    try envelope.write(to: directory.appendingPathComponent("\(track).json"))
+    ServiceFixture.handler = { _ in (200, response, [:]) }
+    let data = try repo.rendererPayloadData(for: track)
+    let document = try JSONSerialization.jsonObject(with: data) as? NSDictionary
+    return document?.isEqual(to: body) == true
+}
+verify("old offline sidecars still decode without a renderer document") {
+    let old = Data(#"{"lines":[],"songWriters":[],"providerCode":"spicy_lyrics"}"#.utf8)
+    return try JSONDecoder().decode(KaraokeLyricsDto.self, from: old).rendererData == nil
+}
 if failures > 0 { exit(1) }

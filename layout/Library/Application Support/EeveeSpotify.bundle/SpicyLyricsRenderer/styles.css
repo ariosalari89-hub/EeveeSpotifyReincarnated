@@ -376,6 +376,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   #artwork-backdrop:not([data-style="gradient"]) { animation: none; transform: scale(1.24); }
   .lyric-line, .lyric-line.active { transform: none; scale: 1; }
   .token, .letter, .dot { transform: none; scale: 1; }
+  .dot-group { transition: none !important; }
 }
 
 @media (orientation: landscape) {
@@ -400,6 +401,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   transition-duration: .01ms !important;
 }
 .native-reduce-motion #artwork-backdrop:not([data-style="gradient"]) { animation: none; transform: scale(1.24); }
+.native-reduce-motion .dot-group { transition: none !important; }
 .native-reduce-motion .lyric-line,
 .native-reduce-motion .lyric-line.active,
 .native-reduce-motion .token, .native-reduce-motion .letter, .native-reduce-motion .dot { transform: none; scale: 1; }
@@ -425,8 +427,11 @@ html[data-surface="card"] .lyric-line { --lead-font-size: calc(clamp(20px, calc(
 html[data-surface="card"] .lyric-line.preview-held { opacity: 1; }
 html[data-surface="inline"] { --dim: rgba(255,255,255,.62); }
 html[data-surface="inline"] .lyrics-pane { mask-image: none; -webkit-mask-image: none; }
-html[data-surface="inline"] #lyrics-scroller { padding: 6px 4px; overflow: hidden; }
-html[data-surface="inline"] #lyrics { height: 100%; gap: 0; justify-content: center; }
+html[data-surface="inline"] #lyrics-scroller { padding: 6px 4px; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; }
+html[data-surface="inline"] #lyrics { position: relative; height: 100%; gap: 0; justify-content: center; }
+/* Credits follow the compact caption in its scroll, without consuming the
+   fixed native caption's lyric height or shifting timed words off screen. */
+html[data-surface="inline"] .lyrics-credit { position: absolute; top: 100%; left: 0; right: 0; margin-top: 6px; padding: 6px 2px; }
 html[data-surface="inline"] .lyric-line { display: none; --lead-font-size: calc(clamp(17px, 5.3vw, 21px) * var(--lyric-scale) * var(--inline-fit, 1)); min-height: 0; padding: 0 1px; margin: 0; }
 html[data-surface="inline"] .lyric-line.inline-visible { display: flex; align-items: center; min-height: 0; max-height: 100%; opacity: 1; }
 html[data-surface="inline"] .caption-outgoing { transition: none; }

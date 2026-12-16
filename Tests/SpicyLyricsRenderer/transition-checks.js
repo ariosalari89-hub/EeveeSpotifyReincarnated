@@ -795,7 +795,9 @@ window.runSpicyTransitionChecks = async function (phase) {
       row.getBoundingClientRect().height>0 && parseFloat(getComputedStyle(group()).scale)>=.99);
     bootstrap(surface,true); SpicyQA.observe({...paused,positionMs:7550}); await frame();await frame();
     check(`${surface}: reduced-motion pause exit is immediate`,
-      Number(getComputedStyle(group()).scale)===0);
+      Number(getComputedStyle(group()).scale)===0,
+      {scale:getComputedStyle(group()).scale,rowClass:row.className,connected:row.isConnected,
+        rootClass:document.documentElement.className});
   }
   if (phase === 'inline') {
   bootstrap('inline');

@@ -1,7 +1,9 @@
 #requires -Version 7.0
+param([string]$RendererPage = '')
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $page = Join-Path $repo 'layout\Library\Application Support\EeveeSpotify.bundle\SpicyLyricsRenderer\index.html'
+if ($RendererPage) { $page = $RendererPage }
 $url = ([Uri](Resolve-Path $page).Path).AbsoluteUri
 $artifacts = Join-Path $repo 'artifacts\spicy-v5.4-qa\continuity'
 $session = "spicy-v54-continuity-$PID"
@@ -96,11 +98,17 @@ try {
   SpicyQA.send('bootstrap',{surface:'inline',preferences:{fontSize:100}});
   SpicyQA.scenario('karaoke',{positionMs:7500,isPlaying:false,isPaused:true,isAdvancing:false});
   await new Promise(requestAnimationFrame);
-  const visible=[...document.querySelectorAll('.lyric-line')].filter(e=>e.getClientRects().length);
+  // The current renderer deliberately keeps an inert outgoing snapshot during
+  // its caption transition. Verify uniqueness after that animation completes.
+  const deadline=performance.now()+600;
+  while(document.querySelector('.caption-outgoing')&&performance.now()<deadline) await new Promise(requestAnimationFrame);
+  const visible=[...document.querySelectorAll('.lyric-line')].filter(e=>e.getBoundingClientRect().height>0);
   const box=visible[0].getBoundingClientRect();
   SpicyQA.clearMessages(); visible[0].click();
   return JSON.stringify({pass:visible.length===1&&box.left>=-1&&box.right<=innerWidth+1&&box.height<=innerHeight+1
-    &&SpicyQA.messages.some(m=>m.type==='openFullscreen'),count:visible.length,text:visible[0].textContent,box:{left:box.left,right:box.right,height:box.height}});
+    &&SpicyQA.messages.some(m=>m.type==='openFullscreen'),count:visible.length,
+    visible:visible.map(e=>({class:e.className,hidden:e.getAttribute('aria-hidden'),text:e.textContent})),
+    box:{left:box.left,right:box.right,height:box.height}});
 })()
 '@)
     & agent-browser --session $session screenshot (Join-Path $artifacts 'above-title-karaoke.png')
@@ -108,7 +116,9 @@ try {
 (async () => {
   SpicyQA.scenario('static',{positionMs:4500,isPlaying:false,isPaused:true,isAdvancing:false});
   await new Promise(requestAnimationFrame);
-  const shown=[...document.querySelectorAll('.lyric-line')].filter(e=>e.getClientRects().length);
+  const deadline=performance.now()+600;
+  while(document.querySelector('.caption-outgoing')&&performance.now()<deadline) await new Promise(requestAnimationFrame);
+  const shown=[...document.querySelectorAll('.lyric-line')].filter(e=>e.getBoundingClientRect().height>0);
   return JSON.stringify({pass:shown.length===1&&shown[0].textContent.includes('Static lyrics')
     &&!document.querySelector('.lyric-line.active'),count:shown.length,text:shown[0]?.textContent});
 })()
