@@ -10,36 +10,19 @@ class OfflineHelper {
         for: .cachesDirectory, in: .userDomainMask
     ).first!
     
-    //
-    
-    static private let persistentCachePath = applicationSupportDirectory
-        .appendingPathComponent("PersistentCache")
-    
-    static private let remoteConfigPath = applicationSupportDirectory
-        .appendingPathComponent("remote-config")
-    
-    //
-    
-    static private func resetPersistentCache() throws {
-        try FileManager.default.removeItem(at: self.persistentCachePath)
-    }
-    
-    static private func resetRemoteConfig() throws {
-        try FileManager.default.removeItem(at: self.remoteConfigPath)
-    }
-    
-    static private func resetCaches() throws {
-        try FileManager.default.removeItem(at: self.cachesDirectory)
-    }
-    
-    //
-    
     static func resetData(clearCaches: Bool = false) {
-        try? resetPersistentCache()
-        try? resetRemoteConfig()
-        
+        resetData(clearCaches: clearCaches,
+                  applicationSupportDirectory: applicationSupportDirectory,
+                  cachesDirectory: cachesDirectory)
+    }
+
+    static func resetData(clearCaches: Bool = false,
+                          applicationSupportDirectory: URL, cachesDirectory: URL) {
+        let manager = FileManager.default
+        try? manager.removeItem(at: applicationSupportDirectory.appendingPathComponent("PersistentCache"))
+        try? manager.removeItem(at: applicationSupportDirectory.appendingPathComponent("remote-config"))
         if clearCaches {
-            try? resetCaches()
+            try? manager.removeItem(at: cachesDirectory)
         }
     }
 }

@@ -81,6 +81,7 @@ ServiceFixture.handler = { request in
     }
     return (200, response, [:])
 }
+var failures = 0
 do {
     let repo = repository("official")
     let received = try repo.rendererPayloadData(for: track)
@@ -94,5 +95,30 @@ do {
     print("PASS official API feeds the lossless renderer")
 } catch {
     fputs("FAIL official API: \(error)\n", stderr)
-    exit(1)
+    failures += 1
 }
+
+// A payload saved by the previous release must retain numeric 0/1 timestamps.
+let cacheDirectory = root.appendingPathComponent("previous-release")
+let cached = repository("previous-release")
+let payload = try JSONSerialization.data(withJSONObject: body)
+let cache = try JSONSerialization.data(withJSONObject: [
+    "schemaVersion": 2, "storedAt": Date().timeIntervalSince1970, "status": 200,
+    "payload": payload.base64EncodedString(), "lyricsType": "Syllable", "entryCount": 1
+])
+try cache.write(to: cacheDirectory.appendingPathComponent("\(track).json"))
+let options = LyricsOptions(romanization: false, lrclibUrl: "https://127.0.0.1/api",
+                           geniusFallback: false, showFallbackReasons: false, hideOnError: false)
+do {
+    let result = try cached.getLyrics(LyricsSearchQuery(title: "Fixture", primaryArtist: "Fixture", spotifyTrackId: track), options: options)
+    if result.lines.first?.offsetMs != 1000 {
+        fputs("FAIL cached numeric timestamp 1 was lost\n", stderr)
+        failures += 1
+    } else {
+        print("PASS previous-release cached timestamps remain numeric")
+    }
+} catch {
+    fputs("FAIL previous-release cache: \(error)\n", stderr)
+    failures += 1
+}
+if failures > 0 { exit(1) }
