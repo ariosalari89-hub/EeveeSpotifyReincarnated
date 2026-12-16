@@ -187,7 +187,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Test Spicy Lyrics in iOS WebKit and UIKit
-        if: ${{ !inputs.qa_only || !startsWith(inputs.qa_scope, 'local_audio') }}
+        if: ${{ !cancelled() && (!inputs.qa_only || !startsWith(inputs.qa_scope, 'local_audio')) }}
         # Cold simulator setup and the preceding independent native suites took
         # almost ten minutes in 34097103537. Per-assertion deadlines do not grow.
         timeout-minutes: 20
@@ -236,7 +236,9 @@ jobs:
           if-no-files-found: warn
 
       - name: Build .deb (rootless)
-        if: ${{ !inputs.qa_only }}
+        # Compile independently of assertion results to surface integration
+        # errors in the same run. Upload still requires every prior gate to pass.
+        if: ${{ !cancelled() && !inputs.qa_only }}
         env:
           REPO_SLUG: ${{ github.repository }}
         run: |
