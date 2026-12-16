@@ -4,6 +4,8 @@
 
 // System-boundary fixtures reproduce the observed Spotify 9.1.76 selectors
 // and Objective-C types. They do not replace any shipping artwork component.
+// The iPhone contract uses 'B' even when tests run on an Intel Mac, where
+// Objective-C BOOL is signed char ('c'). Explicit _Bool always encodes as 'B'.
 @interface SPTPlayerTrack : NSObject
 @property NSURL *URI;
 @property NSDictionary *metadata;
@@ -15,7 +17,7 @@
 
 @interface SPTLocalAVAssetImageLoaderRequest : NSObject
 @property NSURL *URL;
-@property BOOL cancelled;
+@property _Bool cancelled;
 @property NSData *data;
 @property NSInteger originalLoads;
 @property NSInteger errors;
@@ -41,7 +43,7 @@
 
 @interface SPTCoreImageLoaderRequest : NSObject
 @property NSURL *URL;
-@property BOOL cancelled;
+@property _Bool cancelled;
 @property NSData *data;
 @property NSData *nativeData;
 @property NSInteger originalLoads;
@@ -71,7 +73,7 @@ typedef id EeveeFixtureRemoteResult;
 @property id returnedRequest;
 @property NSArray *arguments;
 - (EeveeFixtureRemoteResult)loadImageForURL:(NSURL *)URL sourceIdentifier:(id)source size:(CGSize)size scale:(double)scale
-      allowUpscaling:(BOOL)upscaling context:(id)context callback:(id)callback persistenceKey:(id)key;
+      allowUpscaling:(_Bool)upscaling context:(id)context callback:(id)callback persistenceKey:(id)key;
 - (void)loadRequest:(id)request;
 - (void)imageLoaderRequest:(id)request didLoadImageData:(NSData *)data;
 - (void)completeRequest:(id)request withImage:(id)image source:(id)source;
@@ -79,7 +81,7 @@ typedef id EeveeFixtureRemoteResult;
 @end
 @implementation SPTImageLoaderRemoteImplementation
 - (EeveeFixtureRemoteResult)loadImageForURL:(NSURL *)URL sourceIdentifier:(id)source size:(CGSize)size scale:(double)scale
-      allowUpscaling:(BOOL)upscaling context:(id)context callback:(id)callback persistenceKey:(id)key {
+      allowUpscaling:(_Bool)upscaling context:(id)context callback:(id)callback persistenceKey:(id)key {
     self.arguments = @[URL, source, @(size.width), @(size.height), @(scale), @(upscaling), context, callback, key];
 #ifdef EEVEE_ARTWORK_INVALID_REMOTE
     return 1337;
@@ -134,7 +136,7 @@ void EeveeArtworkFixtureLoad(id request) {
     if ([request isKindOfClass:SPTCoreImageLoaderRequest.class]) [(SPTCoreImageLoaderRequest *)request load];
     else [request loadLocalFileImage];
 }
-void EeveeArtworkFixtureCancel(id request) { [request setCancelled:YES]; }
+void EeveeArtworkFixtureCancel(id request) { [(SPTCoreImageLoaderRequest *)request setCancelled:YES]; }
 void EeveeArtworkFixtureSetURL(id request, NSURL *URL) { [request setURL:URL]; }
 NSData *EeveeArtworkFixtureData(id request) { return [request data]; }
 NSInteger EeveeArtworkFixtureOriginalLoads(id request) { return [request originalLoads]; }

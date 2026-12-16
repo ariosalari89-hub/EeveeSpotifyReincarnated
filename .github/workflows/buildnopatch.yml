@@ -110,6 +110,15 @@ jobs:
       - name: Install build tools
         if: ${{ !inputs.qa_only }}
         run: |
+          if [[ "$(uname -m)" == x86_64 && -z "$IPA_URL" ]]; then
+            # Intel Homebrew no longer ships bottles for all these tools.
+            # For a .deb-only build Theos ships dm.pl and Xcode provides
+            # both GNU make and ad hoc codesign. No IPA injector is needed.
+            xcrun --find codesign
+            make --version
+            perl -MArchive::Tar -e 'print "Archive::Tar ready\n"'
+            exit 0
+          fi
           brew install make dpkg ldid wget
           echo "$(brew --prefix make)/libexec/gnubin" >> $GITHUB_PATH
           python3 -m pip install --upgrade --break-system-packages \
@@ -120,6 +129,8 @@ jobs:
               -o /usr/local/bin/ipapatch
           sudo chmod +x /usr/local/bin/ipapatch
           ipapatch --help >/dev/null
+        env:
+          IPA_URL: ${{ inputs.ipa_url }}
 
       - name: Build EeveeSwiftProtobuf.framework from source
         if: ${{ !inputs.qa_only }}
@@ -251,9 +262,16 @@ jobs:
         if: ${{ !cancelled() && !inputs.qa_only }}
         env:
           REPO_SLUG: ${{ github.repository }}
+          IPA_URL: ${{ inputs.ipa_url }}
         run: |
           xcodebuild -downloadComponent MetalToolchain
-          THEOS_PACKAGE_SCHEME=rootless make package FINALPACKAGE=1
+          if [[ "$(uname -m)" == x86_64 && -z "$IPA_URL" ]]; then
+            THEOS_PACKAGE_SCHEME=rootless make -j3 package FINALPACKAGE=1 \
+              TARGET_CODESIGN=codesign TARGET_CODESIGN_FLAGS="--force --sign - --timestamp=none" \
+              THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
+          else
+            THEOS_PACKAGE_SCHEME=rootless make package FINALPACKAGE=1
+          fi
           DEB_PATH=$(find packages -name "com.eevee.spotify_*.deb" | head -1)
           [ -n "$DEB_PATH" ] || { echo "deb not produced" >&2; exit 1; }
           echo "DEB_PATH=$DEB_PATH"   >> $GITHUB_ENV
