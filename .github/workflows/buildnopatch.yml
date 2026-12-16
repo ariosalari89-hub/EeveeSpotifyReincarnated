@@ -13,6 +13,13 @@ on:
         default: false
         required: false
         type: boolean
+      mac_host:
+        description: "Build host (Intel is a fallback when Apple Silicon runners are unavailable)"
+        type: choice
+        options:
+          - macos-latest
+          - macos-26-intel
+        default: macos-latest
       qa_scope:
         description: "QA-only scope; full package builds always run every check"
         default: all
@@ -72,7 +79,7 @@ jobs:
             ${{ runner.temp }}/eevee-cache-result.txt
   build:
     if: ${{ inputs.qa_scope != 'lyrics_service' }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-latest' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -190,7 +197,7 @@ jobs:
         if: ${{ !cancelled() && (!inputs.qa_only || !startsWith(inputs.qa_scope, 'local_audio')) }}
         # Cold simulator setup and the preceding independent native suites took
         # almost ten minutes in 34097103537. Per-assertion deadlines do not grow.
-        timeout-minutes: 20
+        timeout-minutes: ${{ inputs.mac_host == 'macos-26-intel' && 35 || 20 }}
         env:
           # Continuous video is an optional debugging artifact, not an oracle.
           # Keep every real screenshot and motion assertion while measuring
