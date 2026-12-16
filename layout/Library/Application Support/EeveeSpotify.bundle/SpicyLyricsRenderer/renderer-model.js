@@ -425,6 +425,27 @@
     return output;
   }
 
+  function lyricsAttribution(data) {
+    const provider = ({spicy_lyrics: "Spicy Lyrics", apple_music: "Apple Music"})[data?.source] || "Unknown source";
+    const contributors = [];
+    if (data?.source === "spicy_lyrics") {
+      [["Uploader", "Uploaded by"], ["Maker", "Made by"]].forEach(([key, role]) => {
+        const person = data.UploadAttribution?.[key];
+        const name = typeof person?.username === "string" ? person.username.trim() : "";
+        if (!name) return;
+        let url = null;
+        try {
+          const candidate = new URL(person.url);
+          if (candidate.origin === "https://spicylyrics.org" && !candidate.username && !candidate.password) {
+            url = candidate.href;
+          }
+        } catch (_) {}
+        contributors.push({role, name, url});
+      });
+    }
+    return {provider, contributors};
+  }
+
   function normalizeLyrics(data, options = {}) {
     if (!data || typeof data !== "object") {
       return { type: "unknown", timing: "none", timeScale: 1000, lines: [] };
@@ -441,6 +462,7 @@
       type: type || "unknown",
       timing: type === "syllable" ? "karaoke" : (type === "line" ? "line" : "static"),
       timeScale: scale,
+      attribution: lyricsAttribution(data),
       lines
     };
   }

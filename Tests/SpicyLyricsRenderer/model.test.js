@@ -3,6 +3,19 @@
 const assert = require("node:assert/strict");
 const model = require("../../layout/Library/Application Support/EeveeSpotify.bundle/SpicyLyricsRenderer/renderer-model.js");
 
+const credited = model.normalizeLyrics({Type: "Static", source: "spicy_lyrics", Lines: [{Text: "Fixture"}],
+  UploadAttribution: {Uploader: {username: "<Uploader>", url: "https://spicylyrics.org/uid/1"},
+    Maker: {username: "Maker", url: "javascript:alert(1)"}}});
+assert.deepEqual(credited.attribution, {provider: "Spicy Lyrics", contributors: [
+  {role: "Uploaded by", name: "<Uploader>", url: "https://spicylyrics.org/uid/1"},
+  {role: "Made by", name: "Maker", url: null}
+]});
+assert.deepEqual(model.normalizeLyrics({Type: "Static", source: "apple_music", Lines: [{Text: "Fixture"}],
+  UploadAttribution: {Maker: {username: "Stale credit"}}}).attribution,
+  {provider: "Apple Music", contributors: []});
+assert.deepEqual(model.normalizeLyrics({Type: "Static", source: "unknown", Lines: [{Text: "Fixture"}]}).attribution,
+  {provider: "Unknown source", contributors: []});
+
 function session(overrides = {}, now = 1000) {
   return model.normalizeSession({
     generation: "1",

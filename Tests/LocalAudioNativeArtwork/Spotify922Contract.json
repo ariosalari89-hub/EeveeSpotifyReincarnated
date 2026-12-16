@@ -1,0 +1,55 @@
+{
+  "spotifyVersion": "9.2.2",
+  "executableSHA256": "69c346d3d5bc6b521c03b590f6581b5a70fb5316256bc2c4c74581a52f920c53",
+  "source": "Read-only Objective-C method-list extraction from the supplied ARM64 executable; no application binary is included.",
+  "classes": {
+    "_TtC28NowPlaying_ContentLayersImpl16CoverArtCellImpl": {
+      "coverArtView": "@16@0:8",
+      "prepareForReuse": "v16@0:8"
+    },
+    "_TtC28NowPlaying_ContentLayersImpl22LegacyCoverArtCellImpl": {
+      "coverArtView": "@16@0:8",
+      "prepareForReuse": "v16@0:8"
+    },
+    "_TtC18NowPlaying_BarImpl25BarCoverArtViewController": {
+      "viewDidLoad": "v16@0:8"
+    },
+    "_TtCE15Encore_MediaKitO16EncoreFoundation6Encore9ImageView": {
+      "layoutSubviews": "v16@0:8"
+    },
+    "NSDictionary": {
+      "spt_metadata_coverArtURL": "@16@0:8",
+      "spt_metadata_coverArtURLLarge": "@16@0:8",
+      "spt_metadata_coverArtURLXLarge": "@16@0:8"
+    },
+    "_TtC26ImageLoader_ImageLoaderKitP33_33D7ABF6E4C3EC1F400BFD35180212B719ImageLoaderDelegate": {
+      "imageLoader:didLoadImage:forURL:loadTime:context:": "v56@0:8@16@24@32d40@48",
+      "imageLoader:didFailToLoadImageForURL:error:context:": "v48@0:8@16@24@32@40"
+    },
+    "SPTPlayerTrack": {
+      "metadata": "@16@0:8",
+      "URI": "@16@0:8"
+    },
+    "SPTLocalAVAssetImageLoaderRequest": {
+      "URL": "@16@0:8",
+      "cancelled": "B16@0:8",
+      "loadLocalFileImage": "v16@0:8",
+      "dispatchSuccess:": "v24@0:8@16",
+      "dispatchError:": "v24@0:8@16"
+    },
+    "SPTImageLoaderRemoteImplementation": {
+      "loadImageForURL:sourceIdentifier:size:scale:allowUpscaling:context:callback:persistenceKey:": "@84@0:8@16@24{CGSize=dd}32d48B56@60@68@76",
+      "loadRequest:": "v24@0:8@16",
+      "imageLoaderRequest:didLoadImageData:": "v32@0:8@16@24",
+      "completeRequest:withImage:source:": "v40@0:8@16@24@32",
+      "completeRequest:withError:source:": "v40@0:8@16@24@32"
+    },
+    "SPTCoreImageLoaderRequest": {
+      "URL": "@16@0:8",
+      "cancelled": "B16@0:8",
+      "load": "v16@0:8",
+      "dispatchSuccess:": "v24@0:8@16",
+      "dispatchError:": "v24@0:8@16"
+    }
+  }
+}

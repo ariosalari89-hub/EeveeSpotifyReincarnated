@@ -304,6 +304,13 @@ final class SpicyLyricsFullscreenHost: NSObject, WKScriptMessageHandler, WKNavig
         case "resync":
             resynchronizeAfterForeground()
             sendCommandResult(requestID: requestID, command: type, accepted: true)
+        case "openCredit":
+            guard commandMatchesActiveGeneration(body),
+                  let value = body["url"] as? String, value.count <= 2048,
+                  let url = URL(string: value), url.scheme == "https",
+                  url.host == "spicylyrics.org", url.user == nil, url.password == nil,
+                  url.port == nil || url.port == 443 else { return }
+            UIApplication.shared.open(url)
         case "retryLyrics":
             guard !activeTrackID.isEmpty else {
                 sendCommandResult(requestID: requestID, command: type, accepted: false)

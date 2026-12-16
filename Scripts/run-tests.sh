@@ -19,6 +19,26 @@ for main_swift in Tests/*/main.swift; do
 
     extra_sources=()
     case "$suite_name" in
+        SpicyLyricsService|OfflineCacheReset)
+            # These run in the required lyrics_service job, including QA-only builds.
+            continue
+            ;;
+        LocalAudioImport|LocalAudioNativeArtwork|LocalAudioIOS|SpicyLyricsIOS)
+            # These require their native C/AVFoundation or UIKit/WebKit harnesses.
+            # buildnopatch.yml runs them after these Foundation suites.
+            continue
+            ;;
+        SpicyLyricsPlaybackBridge)
+            bash Tests/SpicyLyricsPlaybackBridge/run.sh
+            continue
+            ;;
+        SpicyLyricsPlaybackClock|SpicyLyricsRequestConsumers|SpicyLyricsAudioAnalysis)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/$suite_name.swift")
+            ;;
+        SpicyLyricsNativePreview)
+            extra_sources+=("Sources/EeveeSpotify/Lyrics/SpicyLyricsNativePreview.swift"
+                "Tests/SpicyLyricsIOS/NativeScrollFeedFixture.swift")
+            ;;
         HomeFeedFilter)
             extra_sources+=("Sources/EeveeSpotify/Pages/HomeFeedFilter.swift" "Sources/EeveeSpotify/Pages/HomeFeedCapture.swift" "Sources/EeveeSpotify/Pages/HomeShelfPolicy.swift")
             ;;
@@ -40,7 +60,7 @@ for main_swift in Tests/*/main.swift; do
             extra_sources+=("$lyrics"/Repositories/*.swift "$lyrics"/Models/{Genius,Lrclib,Petit}/*.swift
                 "$lyrics"/Models/{LyricsError,LyricsSearchQuery,LyricsLineDto,LyricsRomanizationStatus,KaraokeLyricsDto}.swift
                 "$lyrics"/Models/Settings/LyricsOptions.swift "$lyrics"/Protocols/LyricsRepository.swift
-                "$lyrics"/{LyricsDownloadHTTP,LyricsRequestGate,LyricsUncensorFill}.swift
+                "$lyrics"/{LyricsDownloadHTTP,LyricsRequestGate,LyricsUncensorFill,SpicyLyricsRequestConsumers}.swift
                 "$ext"/{CharacterSet,Collection,Dictionary}+Extension.swift)
             while IFS= read -r file; do extra_sources+=("$file"); done < <(find Sources/EeveeSpotify/Dependencies/XMLCoder -name '*.swift')
             ;;

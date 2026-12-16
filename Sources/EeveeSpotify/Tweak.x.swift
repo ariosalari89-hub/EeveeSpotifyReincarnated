@@ -281,7 +281,7 @@ struct EeveeSpotify: Tweak {
 
         // The image request ABI and URL factory were traced on this exact
         // Spotify version. Unsupported builds retain their native artwork path.
-        if EeveeSpotify.hookTarget == .v91 && spotifyVersion == "9.1.76" {
+        if EeveeSpotify.hookTarget == .v91 && ["9.1.76", "9.2.2"].contains(EeveeSpotify.spotifyVersion) {
             let localArtworkInstalled = NativeLocalAudioArtwork.install()
             writeDebugLog("[INIT] Local artwork adapter: \(localArtworkInstalled ? "installed" : "native ABI unavailable")")
         }

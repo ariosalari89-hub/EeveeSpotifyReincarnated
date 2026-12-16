@@ -325,7 +325,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .setting-range output { color: var(--muted); font-size: 12px; }
 .setting-range small { display: block; margin: -3px 0 10px; color: var(--muted); font-size: 11px; line-height: 1.3; }
 .setting-range input { width: 100%; min-height: 44px; accent-color: #fff; }
-.provider-note { margin: 14px 0 2px; color: var(--muted); font-size: 11px; }
+.lyrics-credit { margin-top: 28px; color: #fff; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.lyrics-credit p { margin: 0; }
+.lyrics-credit a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: underline; }
+.lyrics-credit a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
 

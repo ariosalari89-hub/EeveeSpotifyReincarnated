@@ -10,12 +10,14 @@ func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
 let directory = FileManager.default.temporaryDirectory.appendingPathComponent("native-local-art-" + UUID().uuidString)
 defer { try? FileManager.default.removeItem(at: directory) }
 do {
-    let contractData = try Data(contentsOf: URL(fileURLWithPath: "Tests/LocalAudioNativeArtwork/Spotify9176Contract.json"))
-    let contract = try JSONSerialization.jsonObject(with: contractData) as! [String: Any]
-    for (className, selectors) in contract["classes"] as! [String: [String: String]] {
-        for (selector, encoding) in selectors {
-            try require(EeveeArtworkFixtureEncoding(className, selector) == encoding,
-                        "native fixture must match the independently extracted Spotify ABI: \(className).\(selector)")
+    for filename in ["Spotify9176Contract.json", "Spotify922Contract.json"] {
+        let contractData = try Data(contentsOf: URL(fileURLWithPath: "Tests/LocalAudioNativeArtwork/\(filename)"))
+        let contract = try JSONSerialization.jsonObject(with: contractData) as! [String: Any]
+        for (className, selectors) in contract["classes"] as! [String: [String: String]] {
+            for (selector, encoding) in selectors {
+                try require(EeveeArtworkFixtureEncoding(className, selector) == encoding,
+                            "native fixture must match \(filename): \(className).\(selector)")
+            }
         }
     }
     let source = URL(fileURLWithPath: "Tests/LocalAudioImport/Fixtures/embedded-art.m4a")
@@ -26,7 +28,7 @@ do {
     let service = LocalAudioArtworkService(directory: directory, diagnostic: record)
     let installed = EeveeLocalAudioInstallArtworkWithDiagnostics({ uri in service.imageURL(forTrackURI: uri)?.absoluteString },
                                       { url, cancelled, completion in service.load(url, isCancelled: cancelled, completion: completion) }, record)
-    try require(installed, "the local artwork adapter must install against the real Spotify 9.1.76 method signatures")
+    try require(installed, "the local artwork adapter must install against the extracted Spotify method signatures")
     let uri = "spotify:local:A%2FB+%2B+%E9%9F%B3:Windows%3A+Summer:Midnight+Library:0"
     let original: [String: Any] = ["title": "Midnight Library", "artist_name": "A/B + 音"]
     let track = EeveeArtworkFixtureTrack(uri, original)

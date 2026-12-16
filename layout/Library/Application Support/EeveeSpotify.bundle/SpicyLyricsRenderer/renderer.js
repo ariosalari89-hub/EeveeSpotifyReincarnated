@@ -673,6 +673,30 @@
       dom.lyrics.appendChild(element);
     });
 
+    if (state.surface === "fullscreen") {
+      const credit = document.createElement("footer");
+      credit.className = "lyrics-credit";
+      const provider = document.createElement("p");
+      provider.textContent = normalized.attribution.provider;
+      credit.appendChild(provider);
+      normalized.attribution.contributors.forEach(({role, name, url}) => {
+        const row = document.createElement("p");
+        row.appendChild(document.createTextNode(`${role} `));
+        const person = document.createElement(url ? "a" : "span");
+        person.textContent = name;
+        if (url) {
+          person.href = url;
+          person.addEventListener("click", (event) => {
+            event.preventDefault();
+            post("openCredit", {url, trackId: state.lyricsTrackId, generation: state.lyricsGeneration});
+          });
+        }
+        row.appendChild(person);
+        credit.appendChild(row);
+      });
+      dom.lyrics.appendChild(credit);
+    }
+
     dom.lyricState.hidden = true;
     dom.app.setAttribute("aria-busy", "false");
     const timedLines = state.lines.filter((line) => Number.isFinite(line.start));

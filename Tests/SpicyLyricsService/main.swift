@@ -20,7 +20,8 @@ struct LyricsDto {
 final class KaraokeLyricsStore {
     static let shared = KaraokeLyricsStore()
     private(set) var lyrics: KaraokeLyricsDto?
-    func set(trackId: String, lyrics: KaraokeLyricsDto) { self.lyrics = lyrics }
+    private(set) var publications = 0
+    func set(trackId: String, lyrics: KaraokeLyricsDto) { self.lyrics = lyrics; publications += 1 }
 }
 
 final class ServiceFixture: URLProtocol {
@@ -120,5 +121,64 @@ do {
 } catch {
     fputs("FAIL previous-release cache: \(error)\n", stderr)
     failures += 1
+}
+func verify(_ name: String, _ body: () throws -> Bool) {
+    do {
+        if try body() { print("PASS \(name)") }
+        else { fputs("FAIL \(name)\n", stderr); failures += 1 }
+    } catch { fputs("FAIL \(name): \(error)\n", stderr); failures += 1 }
+}
+func query(_ id: String = track) -> LyricsSearchQuery {
+    LyricsSearchQuery(title: "Fixture", primaryArtist: "Fixture", spotifyTrackId: id)
+}
+verify("native lyrics publish joined syllables with original timing and source") {
+    let result = try cached.getLyrics(query(), options: options)
+    guard let karaoke = KaraokeLyricsStore.shared.lyrics else { return false }
+    return result.lines.first?.content == "Something new"
+        && karaoke.lines.first?.syllables.map(\.text) == ["Some", "thing", "new"]
+        && karaoke.lines.first?.syllables.map(\.startMs) == [1000, 1400, 2000]
+        && karaoke.makerName == "Fixture maker"
+        && result.providerCredit?.contains("Fixture maker") == true
+}
+verify("offline download saves timing without changing current playback lyrics") {
+    let before = KaraokeLyricsStore.shared.publications
+    return try LyricsDownloadHTTP.perform(isCancelled: { false }) {
+        _ = try cached.getLyrics(query(), options: options)
+        return LyricsDownloadHTTP.downloadedKaraoke?.lines.first?.syllables.count == 3
+            && KaraokeLyricsStore.shared.publications == before
+    }
+}
+verify("line lyrics use one official request and keep native line timing") {
+    let line: [String: Any] = ["id": track, "Type": "Line", "source": "apple_music",
+        "Content": [["Type": "Vocal", "Lead": ["Text": "Line fixture", "StartTime": 1, "EndTime": 4]]]]
+    let data = try JSONSerialization.data(withJSONObject: ["Body": line])
+    ServiceFixture.handler = { _ in (200, data, [:]) }
+    let count = ServiceFixture.requests.count
+    let dto = try repository("line").getLyrics(query(), options: options)
+    return dto.lines.first?.content == "Line fixture" && dto.lines.first?.offsetMs == 1000
+        && ServiceFixture.requests.count == count + 1 && dto.providerCredit == "Apple Music"
+}
+verify("static Content format stays untimed") {
+    let data = try JSONSerialization.data(withJSONObject: ["Body": ["Type": "Static", "Content": [
+        ["Type": "Vocal", "Lead": ["Text": "Static fixture"]]
+    ]]])
+    ServiceFixture.handler = { _ in (200, data, [:]) }
+    let dto = try repository("static").getLyrics(query(), options: options)
+    return dto.lines.first?.content == "Static fixture" && !dto.timeSynced
+}
+verify("invalid track IDs never reach the provider") {
+    let before = ServiceFixture.requests.count
+    do { _ = try repository("invalid").rendererPayloadData(for: "../bad"); return false }
+    catch { return ServiceFixture.requests.count == before }
+}
+verify("download server failures remain retryable instead of becoming missing lyrics") {
+    ServiceFixture.handler = { _ in (500, Data(), [:]) }
+    do {
+        _ = try LyricsDownloadHTTP.perform(isCancelled: { false }) {
+            try repository("server-error").getLyrics(query(), options: options)
+        }
+        return false
+    } catch let error as LyricsProviderHTTPError { return error.status == 500 }
+    catch { return false }
 }
 if failures > 0 { exit(1) }
