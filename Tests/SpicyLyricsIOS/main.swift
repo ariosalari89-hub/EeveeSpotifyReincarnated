@@ -436,6 +436,9 @@ struct QAFailure: Error { let message: String }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         guard cardWeb.alpha > 0.99 else { throw QAFailure(message: "preview was not revealed before the full-card check") }
+        // DOM text may arrive one compositor commit before the visible WebKit
+        // surface replaces its placeholder. Capture the settled artwork too.
+        try await Task.sleep(nanoseconds: 600_000_000)
         let fullCardImage = UIGraphicsImageRenderer(bounds: root.view.bounds).image { _ in
             root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
         }
@@ -470,9 +473,10 @@ struct QAFailure: Error { let message: String }
         let marker = UIView(frame: cardShell.frame)
         marker.backgroundColor = .magenta
         root.view.insertSubview(marker, belowSubview: cardShell)
-        func verifyCorners(_ name: String) throws {
+        func verifyCorners(_ name: String) async throws {
             cardShell.setNeedsLayout()
             cardShell.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 200_000_000)
             let frame = cardWeb.convert(cardWeb.bounds, to: cardShell)
             let host = cardWeb.superview
             let hit = root.view.hitTest(header.expandButtonContainerView.convert(CGPoint(x: 22, y: 20), to: root.view), with: nil)
@@ -490,7 +494,7 @@ struct QAFailure: Error { let message: String }
                 .appendingPathComponent("qa-card-\(name).png"))
             checks.append("\(name) preview clips itself when the native card has no rounded mask")
         }
-        try verifyCorners("plain")
+        try await verifyCorners("plain")
         if #available(iOS 26.0, *) {
             cardShell.backgroundColor = .clear
             cardShell.gradientLayer.isHidden = true
@@ -500,7 +504,7 @@ struct QAFailure: Error { let message: String }
             glass.cornerConfiguration = .uniformCorners(radius: .fixed(16))
             glass.frame = marker.bounds
             marker.addSubview(glass)
-            try verifyCorners("glass")
+            try await verifyCorners("glass")
             glass.removeFromSuperview()
         }
         marker.removeFromSuperview()
