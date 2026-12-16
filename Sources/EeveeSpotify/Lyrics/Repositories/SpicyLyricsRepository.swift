@@ -1,7 +1,7 @@
 import Foundation
+import CoreFoundation
 
 private enum SpicyLyricsServiceError: Error {
-    case authenticationUnavailable
     case cancelled
     case queued
     case rateLimited
@@ -52,22 +52,8 @@ private final class SpicyLyricsInFlightRequest {
     }
 }
 
-// MARK: - SpicyLyricsRepository
-//
-// Fetches lyrics from api.spicylyrics.org and converts the response into LyricsDto.
-//
-// ── Token availability ───────────────────────────────────────────────────────
-// spotifyAccessToken is captured lazily from Spotify's outgoing requests.
-// On first track load it may be nil. The Spicetify extension uses
-// Platform.GetSpotifyAccessToken() which awaits the token asynchronously.
-// We replicate that by polling spotifyAccessToken for up to 5 seconds before
-// giving up — this prevents an immediate 401 from the API triggering Genius fallback.
-//
-// ── iOS 27 crash ─────────────────────────────────────────────────────────────
-// The EXC_BREAKPOINT / _swift_task_checkIsolatedSwift crash is fixed in
-// DataLoaderServiceHooks.x.swift by dispatching orig.URLSession callbacks
-// onto the main queue. No changes needed here for that.
-
+// The developer API returns the same lossless timing document consumed by
+// the renderer. Spotify account credentials are never needed for this request.
 class SpicyLyricsRepository: LyricsRepository {
 
     static let shared = SpicyLyricsRepository()
@@ -109,11 +95,8 @@ class SpicyLyricsRepository: LyricsRepository {
     private let inFlightLock = NSLock()
     private var inFlightRequests: [String: SpicyLyricsInFlightRequest] = [:]
 
-    private static let apiUrl        = "https://api.spicylyrics.org"
-    private static let authHeaderKey = "SpicyLyrics-WebAuth"
-    // Keep this aligned with the current public Spicy Lyrics client. The API
-    // replaces real lyrics with an update notice when this value is too old.
-    private static let clientVersion = "6.3.12"
+    static let providerName = "Spicy Lyrics"
+    private static let apiUrl = "https://api.spicylyrics.org/v1/lyrics/"
     private static let rendererCacheSchemaVersion = 2
     private static let rendererCacheLifetime: TimeInterval = 3 * 24 * 60 * 60
     // Static is a valid final result for some songs, but the service can also
@@ -257,7 +240,7 @@ class SpicyLyricsRepository: LyricsRepository {
     }
 
     private func cacheMissingLyrics(for trackId: String) {
-        storeRendererCache(status: 404, payload: nil, for: trackId)
+        _ = storeRendererCache(status: 404, payload: nil, for: trackId)
     }
 
     private func removeRendererCache(for trackId: String) {
@@ -294,88 +277,32 @@ class SpicyLyricsRepository: LyricsRepository {
     //
     // Poll for spotifyAccessToken up to `timeout` seconds.
     // Returns the token or nil if not available in time.
-    private func waitForToken(timeout: TimeInterval = 8.0) -> String? {
-        if let token = spotifyAccessToken { return token }
-
-        let deadline = Date(timeIntervalSinceNow: timeout)
-        while Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.1)
-            if let token = spotifyAccessToken { return token }
-        }
-        return nil
-    }
-
     // MARK: - Network
 
     private func performNetworkQuery(trackId: String) throws -> Data {
-        guard let url = URL(string: "\(SpicyLyricsRepository.apiUrl)/query") else {
+        guard let url = URL(string: Self.apiUrl + trackId) else {
             throw LyricsError.decodingError
         }
-
-        let body: [String: Any] = [
-            "queries": [
-                [
-                    "operation": "lyrics",
-                    "variables": [
-                        "id":   trackId,
-                        "auth": SpicyLyricsRepository.authHeaderKey
-                    ]
-                ]
-            ],
-            "client": ["version": SpicyLyricsRepository.clientVersion]
-        ]
-
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json",                   forHTTPHeaderField: "Content-Type")
-        request.setValue(SpicyLyricsRepository.clientVersion, forHTTPHeaderField: "SpicyLyrics-Version")
-        request.setValue("2",                                forHTTPHeaderField: "X-mode")
-
-        // A browser supplies these identity headers around desktop Spicy
-        // Lyrics' explicit Content-Type/version/X-mode/auth headers. Preserve
-        // that request shape, but let URLSession negotiate compression itself;
-        // advertising an unsupported codec can turn a valid JSON response into
-        // undecodable bytes on older iOS versions.
-        request.setValue("https://xpui.app.spotify.com",  forHTTPHeaderField: "Origin")
-        request.setValue("https://xpui.app.spotify.com/", forHTTPHeaderField: "Referer")
-        request.setValue(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.7680.179 Spotify/1.2.92.148 Safari/537.36",
-            forHTTPHeaderField: "User-Agent"
-        )
-        request.setValue("\"Windows\"",                      forHTTPHeaderField: "sec-ch-ua-platform")
-        request.setValue("\"Not-A.Brand\";v=\"24\", \"Chromium\";v=\"146\"", forHTTPHeaderField: "sec-ch-ua")
-        request.setValue("?0",                                forHTTPHeaderField: "sec-ch-ua-mobile")
-        request.setValue("*/*",                               forHTTPHeaderField: "Accept")
-        request.setValue("cross-site",                        forHTTPHeaderField: "sec-fetch-site")
-        request.setValue("cors",                              forHTTPHeaderField: "sec-fetch-mode")
-        request.setValue("empty",                             forHTTPHeaderField: "sec-fetch-dest")
-        request.setValue("en-Latn-US,en-US;q=0.9,en-Latn;q=0.8,en;q=0.7", forHTTPHeaderField: "Accept-Language")
-
-        // Wait for the Spotify Bearer token — mirrors Platform.GetSpotifyAccessToken()
-        // in the Spicetify extension. Without a valid token the API returns non-200
-        // immediately, which falsely triggers Genius fallback.
-        guard let token = waitForToken() else {
-            writeDebugLog("[SpicyLyrics] No Spotify token available for \(trackId)")
-            throw SpicyLyricsServiceError.authenticationUnavailable
-        }
-        request.setValue("Bearer \(token)", forHTTPHeaderField: SpicyLyricsRepository.authHeaderKey)
-        writeDebugLog("[SpicyLyrics] Using captured token for \(trackId)")
-
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(UserDefaults.effectiveSpicyLyricsApiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("EeveeSpotify", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 15
 
         let semaphore = DispatchSemaphore(value: 0)
         var responseData: Data?
         var responseError: Error?
         var urlResponse: HTTPURLResponse?
 
-        session.dataTask(with: request) { data, response, error in
+        let task = session.dataTask(with: request) { data, response, error in
             responseData = data
             responseError = error
             urlResponse = response as? HTTPURLResponse
             semaphore.signal()
-        }.resume()
-
-        semaphore.wait()
+        }
+        try LyricsDownloadHTTP.start(task)
+        try LyricsDownloadHTTP.wait(semaphore, task: task, accepting: [401, 403, 404])
 
         if let error = responseError {
             writeDebugLog("[SpicyLyrics] Network error for \(trackId): \(error)")
@@ -390,9 +317,10 @@ class SpicyLyricsRepository: LyricsRepository {
         writeDebugLog("[SpicyLyrics] Transport status \(statusCode), \(data.count) bytes for \(trackId)")
         guard (200 ..< 300).contains(statusCode) else {
             if statusCode == 401 || statusCode == 403 {
-                spotifyAccessToken = nil
-                throw SpicyLyricsServiceError.authenticationUnavailable
+                throw LyricsError.invalidSpicyKey
             }
+            if statusCode == 404 { throw LyricsError.noSuchSong }
+            if statusCode == 503 { throw SpicyLyricsServiceError.queued }
             if statusCode == 429 { throw SpicyLyricsServiceError.rateLimited }
             throw SpicyLyricsServiceError.transportStatus(statusCode, retryAfter)
         }
@@ -417,75 +345,16 @@ class SpicyLyricsRepository: LyricsRepository {
         _ data: Data,
         trackId: String
     ) throws -> SpicyLyricsResolvedPayload {
-        guard
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let queriesRaw = json["queries"] as? [[String: Any]]
-        else {
-            writeDebugLog(
-                "[SpicyLyrics] Malformed envelope for \(trackId), bytes=\(data.count)"
-            )
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let body = (json["Body"] ?? json) as? [String: Any] else {
             throw LyricsError.decodingError
         }
-
-        // The server may prepend extra entries ahead of the real query result
-        // (e.g. a "_notice" block with no "operationId"/"result"). The real
-        // Spicetify client never assumes index 0 — it looks results up by
-        // operationId via queries.get("0") — so we match that instead of
-        // blindly taking queriesRaw.first.
-        guard
-            let matchedQuery = queriesRaw.first(where: { $0["operationId"] as? String == "0" }),
-            let result = matchedQuery["result"] as? [String: Any]
-        else {
-            writeDebugLog(
-                "[SpicyLyrics] No operationId 0 for \(trackId), "
-                + "queries=\(queriesRaw.count), bytes=\(data.count)"
-            )
-            throw LyricsError.decodingError
+        if let responseID = body["id"] as? String, responseID != trackId {
+            throw LyricsError.trackMismatch
         }
-
-        let httpStatus = result["httpStatus"] as? Int ?? 0
-        writeDebugLog("[SpicyLyrics] API status \(httpStatus) for \(trackId)")
-
-        switch httpStatus {
-        case 404:
-            throw LyricsError.noSuchSong
-        case 200:
-            break
-        case 503:
-            throw SpicyLyricsServiceError.queued
-        case 429:
-            throw SpicyLyricsServiceError.rateLimited
-        case 401, 403:
-            // Auth failure — token was stale or rejected. Clear it so the next
-            // attempt re-waits for a fresh one.
-            writeDebugLog("[SpicyLyrics] Auth error \(httpStatus) for \(trackId) — clearing cached token")
-            spotifyAccessToken = nil
-            throw SpicyLyricsServiceError.authenticationUnavailable
-        default:
-            writeDebugLog("[SpicyLyrics] Unexpected status \(httpStatus) for \(trackId)")
-            throw SpicyLyricsServiceError.transportStatus(httpStatus, nil)
-        }
-
-        guard let rawData = result["data"] else { throw LyricsError.decodingError }
-
-        let packed: SLObjPackValue
-        do {
-            packed = try SLObjPack.unpack(rawData)
-        } catch {
-            writeDebugLog("[SpicyLyrics] SLObjPack error for \(trackId): \(error)")
-            throw LyricsError.decodingError
-        }
-
-        let rendererData: Data
-        do {
-            rendererData = try packed.jsonData()
-        } catch {
-            writeDebugLog("[SpicyLyrics] Could not serialize renderer payload for \(trackId): \(error)")
-            throw LyricsError.decodingError
-        }
-
+        let rendererData = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return try makeResolvedPayload(
-            packed,
+            rendererValue(from: body, depth: 0),
             rendererData: rendererData,
             trackId: trackId,
             origin: "network"
@@ -557,9 +426,8 @@ class SpicyLyricsRepository: LyricsRepository {
         switch raw {
         case is NSNull:
             return .null
-        case let value as Bool:
-            return .bool(value)
         case let value as NSNumber:
+            if CFGetTypeID(value) == CFBooleanGetTypeID() { return .bool(value.boolValue) }
             let number = value.doubleValue
             guard number.isFinite else { throw LyricsError.decodingError }
             return .number(number)
@@ -856,7 +724,6 @@ class SpicyLyricsRepository: LyricsRepository {
         shouldContinue: () -> Bool
     ) throws -> SpicyLyricsResolvedPayload {
         var queuedAttempt = 0
-        var authenticationRetries = 0
 
         while shouldContinue() {
             do {
@@ -869,12 +736,6 @@ class SpicyLyricsRepository: LyricsRepository {
                     "[SpicyLyrics] \(trackId) queued; retry \(queuedAttempt) in \(delay)s"
                 )
                 try waitForRetry(delay, shouldContinue: shouldContinue)
-            } catch SpicyLyricsServiceError.authenticationUnavailable {
-                guard authenticationRetries < 1 else { throw LyricsError.unknownError }
-                authenticationRetries += 1
-                spotifyAccessToken = nil
-                writeDebugLog("[SpicyLyrics] Waiting once for a fresh token for \(trackId)")
-                try waitForRetry(0.5, shouldContinue: shouldContinue)
             }
         }
 
