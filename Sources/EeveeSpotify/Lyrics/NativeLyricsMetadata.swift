@@ -21,23 +21,30 @@ enum NativeLyricsMetadataLookup {
 /// for them from main, or retain a late metadata reply as a lyrics result.
 func nativeLyricsMetadata(trackId: String, timeout: TimeInterval,
                           startRequest: (() -> Void) throws -> Void = { $0() }) -> NativeLyricsMetadataLookup {
-    guard !Thread.isMainThread else { return .unavailable }
+    guard !Thread.isMainThread, timeout.isFinite, timeout > 0 else { return .unavailable }
     let result = NativeLyricsMetadataResult()
     let ready = DispatchSemaphore(value: 0)
+    var deadline: DispatchTime?
     do {
         try startRequest {
+            // Count from the actual request, after any wait for the foreground.
+            // A worker may be suspended before wait() and find a late signal
+            // already queued. Check the callback's arrival time independently.
+            let limit = DispatchTime.now() + timeout
+            deadline = limit
             EeveePixieFetchLyricsMetadata("spotify:track:\(trackId)") { row in
+                defer { ready.signal() }
+                guard DispatchTime.now() < limit else { return }
                 if let title = row?["name"] as? String, let artist = row?["artist_name"] as? String,
                    !title.isEmpty, !artist.isEmpty {
                     result.set(.found(title: title, artist: artist))
                 } else if row?["unavailable"] as? Bool != true {
                     result.set(.missing)
                 }
-                ready.signal()
             }
         }
     } catch { return .unavailable }
-    guard ready.wait(timeout: .now() + timeout) == .success else { return .unavailable }
+    guard let deadline, ready.wait(timeout: deadline) == .success else { return .unavailable }
     return result.get()
 }
 

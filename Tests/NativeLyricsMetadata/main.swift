@@ -59,4 +59,32 @@ DispatchQueue.global().async {
 pump { completed == 4 }
 RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 check(completed == 4 && calls == 4, "A late callback restarted completed lyrics work")
+
+// The calling worker may be descheduled between starting the request and
+// entering the semaphore wait. Make sure a late reply queued in that gap loses.
+delay = 0.05
+DispatchQueue.global().async {
+    let value = nativeLyricsMetadata(trackId: "0000000000000000000005", timeout: 0.01) { start in
+        start()
+        Thread.sleep(forTimeInterval: 0.15)
+    }
+    DispatchQueue.main.async {
+        check(isUnavailable(value), "An already-signalled late callback was accepted as fresh metadata")
+        completed += 1
+    }
+}
+pump { completed == 5 }
+check(calls == 5, "The delayed worker case must issue exactly one lookup")
+delay = 0
+DispatchQueue.global().async {
+    let value = nativeLyricsMetadata(trackId: "0000000000000000000006", timeout: 0.5) { start in
+        start()
+        Thread.sleep(forTimeInterval: 0.06)
+    }
+    DispatchQueue.main.async {
+        check(value.metadata?.title == "Fresh track", "An on-time callback before the wait was lost")
+        completed += 1
+    }
+}
+pump { completed == 6 }
 print("Native lyrics metadata deadline and thread tests passed")
