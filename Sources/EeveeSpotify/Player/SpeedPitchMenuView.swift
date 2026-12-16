@@ -1,4 +1,5 @@
 import CoreText
+import EeveeSpotifyC
 import UIKit
 
 // the Speed & pitch row in the player's ⋯ menu, which opens in place onto the sliders. it's the menu table's
@@ -13,8 +14,8 @@ final class SpeedPitchMenuView: UIView {
     // open or closed for the rest of the session.
     private static var isOpen = false
 
-    static func height() -> CGFloat {
-        rowHeight + (isOpen ? 2 * sliderHeight + switchHeight + panelBottom : 0)
+    var menuHeight: CGFloat {
+        downloadHeight + Self.rowHeight + (Self.isOpen ? 2 * Self.sliderHeight + Self.switchHeight + Self.panelBottom : 0)
     }
 
     // the face and size of Spotify's own rows in this menu, so the row follows the iOS text size as they do.
@@ -33,6 +34,62 @@ final class SpeedPitchMenuView: UIView {
 
     weak var table: UITableView?
     var inFooter = false
+
+    private let download = UIControl()
+    private let downloadIcon = UIImageView()
+    private let downloadTitle = UILabel()
+    private var downloadID: String?
+    private var downloadHeight: CGFloat { downloadID == nil ? 0 : Self.rowHeight }
+
+    func addSongDownload(for trackID: String) {
+        guard downloadID == nil else { return }
+        downloadID = trackID
+        download.accessibilityIdentifier = "eevee-now-playing-download"
+        download.isAccessibilityElement = true
+        download.accessibilityTraits = .button
+        downloadIcon.image = Self.symbol("arrow.down.circle", size: 21, color: Self.secondary)
+        downloadIcon.contentMode = .center
+        Self.style(downloadTitle, color: Self.primary)
+        downloadTitle.font = Self.rowFont
+        downloadTitle.text = "player_download_song".localized
+        download.accessibilityLabel = downloadTitle.text
+        download.addSubview(downloadIcon)
+        download.addSubview(downloadTitle)
+        download.addTarget(self, action: #selector(downloadSong), for: .touchUpInside)
+        download.addAction(UIAction { [weak self] _ in
+            self?.download.backgroundColor = UIColor(white: 1, alpha: 0.08)
+        }, for: [.touchDown, .touchDragEnter])
+        download.addAction(UIAction { [weak self] _ in
+            self?.download.backgroundColor = .clear
+        }, for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel])
+        insertSubview(download, at: 0)
+        setNeedsLayout()
+    }
+
+    @objc private func downloadSong() {
+        guard let downloadID, download.isEnabled, window != nil else { return }
+        guard SpicyLyricsPlaybackBridge.shared.currentDownloadTrackID() == downloadID else {
+            download.isEnabled = false
+            download.accessibilityTraits.insert(.notEnabled)
+            downloadTitle.text = "player_download_changed".localized
+            downloadTitle.numberOfLines = 2
+            downloadTitle.font = Self.panelFont
+            download.accessibilityLabel = downloadTitle.text
+            UIAccessibility.post(notification: .announcement, argument: downloadTitle.text)
+            return
+        }
+        // The existing manager owns progress, cancellation and error messages.
+        // Keep its presenting sheet alive until the user dismisses it.
+        download.isEnabled = false
+        if !EeveePixieShowSongDownload() {
+            downloadTitle.text = "the_native_download_manager_is_not".localized
+            downloadTitle.numberOfLines = 2
+            download.accessibilityLabel = downloadTitle.text
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.download.isEnabled = true
+        }
+    }
 
     private let row = UIControl()
     private let icon = UIImageView()
@@ -108,17 +165,22 @@ final class SpeedPitchMenuView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = bounds.width, margin = Self.margin, rowHeight = Self.rowHeight, labelHeight = Self.labelHeight
-        row.frame = CGRect(x: 0, y: 0, width: width, height: rowHeight)
+        row.frame = CGRect(x: 0, y: downloadHeight, width: width, height: rowHeight)
         icon.frame = CGRect(x: margin, y: (rowHeight - 24) / 2, width: 24, height: 24)
         chevron.frame = CGRect(x: width - margin - 20, y: (rowHeight - 20) / 2, width: 20, height: 20)
         let titleX = Self.titleX > margin + 24 ? Self.titleX : margin + 24 + margin
+        if downloadID != nil {
+            download.frame = CGRect(x: 0, y: 0, width: width, height: downloadHeight)
+            downloadIcon.frame = icon.frame
+            downloadTitle.frame = CGRect(x: titleX, y: 0, width: max(0, width - titleX - margin), height: downloadHeight)
+        }
         let titleWidth = min(title.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: rowHeight)).width,
                              chevron.frame.minX - titleX - Self.gap)
         title.frame = CGRect(x: titleX, y: 0, width: max(0, titleWidth), height: rowHeight)
         let summaryX = title.frame.maxX + Self.gap
         summary.frame = CGRect(x: summaryX, y: 0, width: max(0, chevron.frame.minX - Self.gap - summaryX), height: rowHeight)
 
-        panel.frame = CGRect(x: 0, y: rowHeight, width: width, height: 2 * Self.sliderHeight + Self.switchHeight + Self.panelBottom)
+        panel.frame = CGRect(x: 0, y: row.frame.maxY, width: width, height: 2 * Self.sliderHeight + Self.switchHeight + Self.panelBottom)
         var y: CGFloat = 0
         for (name, value, slider) in [(speedName, speedValue, speedSlider), (pitchName, pitchValue, pitchSlider)] {
             name.frame = CGRect(x: margin, y: y + 4, width: width / 2 - margin, height: labelHeight)
@@ -209,7 +271,7 @@ final class SpeedPitchMenuView: UIView {
         if Self.isOpen { refresh() }
         guard let table else { return }
         var frame = self.frame
-        frame.size.height = Self.height()
+        frame.size.height = menuHeight
         let animations = {
             table.beginUpdates()
             self.frame = frame
@@ -397,6 +459,7 @@ final class SpeedPitchMenuView: UIView {
 
     private func applyFonts() {
         let name = Self.panelFont
+        downloadTitle.font = Self.rowFont
         title.font = Self.rowFont
         summary.font = Self.digits(name)
         for label in [speedName, pitchName, followsName] { label.font = name }

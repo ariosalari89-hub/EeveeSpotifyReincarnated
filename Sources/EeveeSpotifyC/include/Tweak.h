@@ -25,6 +25,8 @@ NSString *_Nullable EeveePixieArtistURIForHeader(UIView *header);
 void EeveePixieInstallArtistFollow(void);
 // The Pixie download manager page in Eevee's settings list. Both do nothing when the companion is not loaded.
 BOOL EeveePixieDownloadsAvailable(void);
+BOOL EeveePixieSongActionAvailable(void);
+BOOL EeveePixieShowSongDownload(void);
 NSString *EeveePixieStartupSummary(void);
 UIViewController *_Nullable EeveePixieMakeDownloadsController(void);
 void EeveePixieFetchLyricsMetadata(NSString *trackURI, void (^completion)(NSDictionary *_Nullable metadata));

@@ -6,8 +6,15 @@ mkdir -p "$QA_APP"
 xcrun swiftc Tests/SpicyLyricsIOS/VerifyAvailabilityCapture.swift -o "$QA_DIR/verify-availability-capture"
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 ARCH=$(uname -m)
+xcrun clang -target "$ARCH-apple-ios17.0-simulator" -isysroot "$SDK" -fobjc-arc -fblocks \
+  -ISources/EeveeSpotifyC/include -c Sources/EeveeSpotifyC/PixieArtistDownloads.m -o "$QA_DIR/pixie-actions.o"
 xcrun swiftc -swift-version 5 -target "$ARCH-apple-ios17.0-simulator" -sdk "$SDK" \
-  -framework UIKit -framework WebKit \
+  -framework UIKit -framework WebKit -ISources/EeveeSpotifyC/include "$QA_DIR/pixie-actions.o" \
+  Sources/EeveeSpotify/LiquidGlass/GlassKit.swift \
+  Sources/EeveeSpotify/Player/PlayerMenu.swift \
+  Sources/EeveeSpotify/Player/SpeedPitchMenuView.swift \
+  Sources/EeveeSpotify/Player/ValuePrompt.swift \
+  Tests/SpicyLyricsIOS/PlayerMenuChecks.swift \
   Sources/EeveeSpotify/Lyrics/SpicyLyricsFullscreenHost.swift \
   Sources/EeveeSpotify/Lyrics/SpicyLyricsFullscreenCoordinator.swift \
   Sources/EeveeSpotify/Lyrics/SpicyLyricsEmbeddedSurfaces.swift \
@@ -17,6 +24,8 @@ xcrun swiftc -swift-version 5 -target "$ARCH-apple-ios17.0-simulator" -sdk "$SDK
   Tests/SpicyLyricsIOS/NativeScrollFeedFixture.swift \
   Tests/SpicyLyricsIOS/main.swift -o "$QA_APP/SpicyLyricsQA"
 cp -R "layout/Library/Application Support/EeveeSpotify.bundle/SpicyLyricsRenderer" "$QA_APP/"
+mkdir -p "$QA_APP/en.lproj"
+cp "layout/Library/Application Support/EeveeSpotify.bundle/en.lproj/Localizable.strings" "$QA_APP/en.lproj/"
 cp Tests/SpicyLyricsRenderer/browser-fixture.js Tests/SpicyLyricsRenderer/transition-checks.js Tests/SpicyLyricsRenderer/pc-gradient-checks.js "$QA_APP/"
 # Only adapt the independent pinned npm module's export syntax for evaluateJS.
 # The reference source itself is immutable and never read from shipping assets.

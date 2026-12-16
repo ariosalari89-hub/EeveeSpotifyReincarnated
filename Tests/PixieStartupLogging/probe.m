@@ -1,10 +1,14 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <assert.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 
 NSString *EeveePixieStartupSummary(void);
+BOOL EeveePixieSongActionAvailable(void);
+BOOL EeveePixieShowSongDownload(void);
+static void invalidAction(id cls, SEL command, id value) { abort(); }
 static BOOL hasFactory,hasReport,imageLoaded;
 static NSString *state,*frameworks;
 static NSUInteger factoryCalls,reportCalls;
@@ -44,5 +48,11 @@ int main(int argc,const char **argv){@autoreleasepool{
     [NSFileManager.defaultManager removeItemAtURL:file error:NULL];
     expect(NO,@"not bundled");
     method_setImplementation(method,original);
+    assert(!EeveePixieSongActionAvailable() && !EeveePixieShowSongDownload());
+    Class bad = objc_allocateClassPair(NSObject.class, "SAPSettingsActions", 0);
+    assert(bad && class_addMethod(object_getClass(bad), sel_registerName("perform:"), (IMP)invalidAction, "v24@0:8@16"));
+    objc_registerClassPair(bad);
+    assert(!EeveePixieSongActionAvailable() && !EeveePixieShowSongDownload());
+    puts("PASS: no song action for absent or incompatible download manager");
     puts("PASS: real startup probe reports observable load/API/bootstrap failures, preserves legacy/optional-module behavior and never instantiates the module");
 }return 0;}

@@ -88,6 +88,8 @@ extension Notification.Name {
 
 final class SpicyLyricsPlaybackBridge {
     static let shared = SpicyLyricsPlaybackBridge()
+    var downloadID: String?
+    func currentDownloadTrackID() -> String? { downloadID }
     var generation = 1
     var sequence = 0
     var paused = false
@@ -461,11 +463,8 @@ struct QAFailure: Error { let message: String }
             throw QAFailure(message: "full-card backdrop changed lyric bounds, native header interaction or rounded clipping: aligned=\(contentAligned), contentHit=\(String(describing: contentHit)), expandHit=\(String(describing: expandHit))")
         }
         checks.append("full-card artwork preserves native header/expand hit testing, rounded clipping and inner lyric geometry")
-        // Newer player layouts can put the rounded surface behind a transparent,
-        // square, unclipped CardView. A full-frame renderer must clip itself.
+        // Challenge both the opaque gradient and the transparent glass version.
         let savedBackground = cardShell.backgroundColor
-        cardShell.backgroundColor = .clear
-        cardShell.gradientLayer.isHidden = true
         cardShell.layer.cornerRadius = 0
         cardShell.clipsToBounds = false
         let marker = UIView(frame: cardShell.frame)
@@ -476,9 +475,11 @@ struct QAFailure: Error { let message: String }
             cardShell.layoutIfNeeded()
             let frame = cardWeb.convert(cardWeb.bounds, to: cardShell)
             let host = cardWeb.superview
+            let hit = root.view.hitTest(header.expandButtonContainerView.convert(CGPoint(x: 22, y: 20), to: root.view), with: nil)
             guard host?.clipsToBounds == true, (host?.layer.cornerRadius ?? 0) >= 16,
+                  cardShell.clipsToBounds, cardShell.layer.cornerRadius == host?.layer.cornerRadius,
                   abs(frame.minY) < 1, abs(frame.height - cardShell.bounds.height) < 1,
-                  header.alpha == 1, expandHit?.isDescendant(of: header) == true else {
+                  header.alpha == 1, hit?.accessibilityIdentifier == "spicy-preview-expand" else {
                 throw QAFailure(message: "\(name) preview exposes a square edge or covers the header")
             }
             let image = UIGraphicsImageRenderer(size: cardShell.bounds.size).image { _ in
@@ -491,6 +492,10 @@ struct QAFailure: Error { let message: String }
         }
         try verifyCorners("plain")
         if #available(iOS 26.0, *) {
+            cardShell.backgroundColor = .clear
+            cardShell.gradientLayer.isHidden = true
+            cardShell.layer.cornerRadius = 0
+            cardShell.clipsToBounds = false
             let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
             glass.cornerConfiguration = .uniformCorners(radius: .fixed(16))
             glass.frame = marker.bounds
@@ -736,6 +741,7 @@ struct QAFailure: Error { let message: String }
               originalInline.layer.mask == nil, lateNativeChild.layer.mask == nil, originalTap.isEnabled,
               replacementCaption.alpha == 1, replacementCaption.layer.mask == nil,
               card.clipsToBounds, cardShell.stackView.clipsToBounds, header.layer.zPosition == 0,
+              cardShell.clipsToBounds, cardShell.layer.cornerRadius == 18,
               !header.expandButtonContainerView.subviews.contains(where: { $0.accessibilityIdentifier == "spicy-preview-expand" }) else {
             throw QAFailure(message: "embedded detach did not restore native content and clean up WebKit")
         }
@@ -824,6 +830,8 @@ struct QAFailure: Error { let message: String }
 
     func run() async {
         do {
+            checkpoint("testing Now Playing menu")
+            try testPlayerMenu()
             checkpoint("testing native background preferences")
             try await testBackgroundPreferences()
             checkpoint("starting native availability")

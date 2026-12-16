@@ -128,6 +128,38 @@ enum SpicyLyricsEmbeddedSurfaces {
 }
 
 private final class SpicyLyricsEmbeddedHost {
+    // The native gradient is a sibling of the WebKit host. Bound both layers
+    // to the same outline and restore only changes we still own on reuse.
+    private final class CardOutline {
+        weak var view: UIView?
+        private var oldCurve: CALayerCornerCurve?
+        private var enabledClipping = false
+        init(_ view: UIView) { self.view = view }
+        func apply() {
+            guard let view else { return }
+            if oldCurve != nil && view.layer.cornerRadius > 0 && view.layer.cornerRadius != 16 {
+                oldCurve = nil
+                enabledClipping = false
+            }
+            if view.layer.cornerRadius <= 0 {
+                if oldCurve == nil { oldCurve = view.layer.cornerCurve }
+                view.layer.cornerCurve = .continuous
+                view.layer.cornerRadius = 16
+            }
+            if !view.clipsToBounds {
+                enabledClipping = true
+                view.clipsToBounds = true
+            }
+        }
+        func restore() {
+            guard let view else { return }
+            if let oldCurve, view.layer.cornerRadius == 16, view.layer.cornerCurve == .continuous {
+                view.layer.cornerRadius = 0
+                view.layer.cornerCurve = oldCurve
+            }
+            if enabledClipping { view.clipsToBounds = false }
+        }
+    }
     private final class NativeClip {
         weak var view: UIView?
         let clips: Bool
@@ -194,6 +226,7 @@ private final class SpicyLyricsEmbeddedHost {
     private var originals = [NativeView]()
     private var nativeTaps = [NativeTap]()
     private var overflowPath = [NativeClip]()
+    private var cardOutline: CardOutline?
     private var headerDepth: NativeDepth?
     private var updating = false
     private var failed = false
@@ -270,6 +303,8 @@ private final class SpicyLyricsEmbeddedHost {
     }
 
     private func restoreCardPresentation() {
+        cardOutline?.restore()
+        cardOutline = nil
         overflowPath.forEach { $0.restore() }
         overflowPath.removeAll()
         headerDepth?.restore()
@@ -321,13 +356,17 @@ private final class SpicyLyricsEmbeddedHost {
             if !overflowPath.contains(where: { $0.view === view }) { overflowPath.append(NativeClip(view)) }
         }
         overflowPath.forEach { $0.allowBackgroundOverflow() }
+        if cardOutline?.view !== card {
+            cardOutline?.restore()
+            cardOutline = CardOutline(card)
+        }
+        cardOutline?.apply()
         // Some layouts round only the gradient or the glass pane behind the
         // card. Clip our own WebKit host even if the native card has no mask.
         // Use bounds and center because frame can drift during transforms.
         let backdrop = controller.view!
-        let radius = card.layer.cornerRadius
-        backdrop.layer.cornerCurve = radius > 0 ? card.layer.cornerCurve : .continuous
-        backdrop.layer.cornerRadius = radius > 0 ? radius : 16
+        backdrop.layer.cornerCurve = card.layer.cornerCurve
+        backdrop.layer.cornerRadius = card.layer.cornerRadius
         backdrop.bounds = CGRect(origin: .zero, size: card.bounds.size)
         backdrop.center = container.convert(CGPoint(x: card.bounds.midX, y: card.bounds.midY), from: card)
         renderer?.setContentFrame(backdrop.convert(container.bounds, from: container))

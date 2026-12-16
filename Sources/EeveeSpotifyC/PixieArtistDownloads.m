@@ -1,6 +1,8 @@
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
+#import <objc/runtime.h>
+#import "../../NativeDownloads/src/Public/AudioProbeUI.h"
 #import "include/Tweak.h"
 
 // The artist download button is implemented by the Pixie native-downloads companion. The glass
@@ -53,6 +55,26 @@ NSString *EeveePixieStartupSummary(void) {
 }
 
 BOOL EeveePixieDownloadsAvailable(void) { return PixieDownloadsFactory() != NULL; }
+
+// Same public action as Settings > Manage downloads. Validate the optional
+// companion's class method before sending it the NSInteger action.
+static Method songDownloadAction(void) {
+    Class cls = NSClassFromString(@"SAPSettingsActions");
+    Method method = cls ? class_getClassMethod(cls, @selector(perform:)) : NULL;
+    const char *signature = method ? method_getTypeEncoding(method) : NULL;
+    return signature && strcmp(signature, "v24@0:8q16") == 0 ? method : NULL;
+}
+
+BOOL EeveePixieSongActionAvailable(void) { return songDownloadAction() != NULL; }
+
+BOOL EeveePixieShowSongDownload(void) {
+    Method method = songDownloadAction();
+    if (!NSThread.isMainThread || !method) return NO;
+    Class cls = NSClassFromString(@"SAPSettingsActions");
+    ((void (*)(Class, SEL, SAPSettingsAction))method_getImplementation(method))
+        (cls, @selector(perform:), SAPSettingsDownload);
+    return YES;
+}
 
 UIViewController *EeveePixieMakeDownloadsController(void) {
     UIViewController *(*make)(void) = PixieDownloadsFactory();
