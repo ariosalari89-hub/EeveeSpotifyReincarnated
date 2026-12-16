@@ -94,12 +94,23 @@ jobs:
 
       - name: Run regression tests
         run: |
+          set -o pipefail
+          exec > >(tee "$RUNNER_TEMP/regression.log") 2>&1
           bash Tests/SpicyLyricsService/run.sh
           xcrun swiftc Sources/EeveeSpotify/Premium/Helpers/OfflineHelper.swift Tests/OfflineCacheReset/main.swift -o "$RUNNER_TEMP/eevee-cache-tests"
           "$RUNNER_TEMP/eevee-cache-tests"
           bash Scripts/run-tests.sh
 
+      - name: Upload regression results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Regression-results
+          path: ${{ runner.temp }}/regression.log
+          if-no-files-found: warn
+
       - name: Setup Theos
+        id: theos
         if: ${{ !inputs.qa_only }}
         uses: actions/checkout@v4
         with:
@@ -259,7 +270,7 @@ jobs:
       - name: Build .deb (rootless)
         # Compile independently of assertion results to surface integration
         # errors in the same run. Upload still requires every prior gate to pass.
-        if: ${{ !cancelled() && !inputs.qa_only }}
+        if: ${{ !cancelled() && !inputs.qa_only && steps.theos.outcome == 'success' }}
         env:
           REPO_SLUG: ${{ github.repository }}
           IPA_URL: ${{ inputs.ipa_url }}
