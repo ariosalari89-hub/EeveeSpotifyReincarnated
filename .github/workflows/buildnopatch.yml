@@ -44,6 +44,7 @@ env:
 
 jobs:
   lyrics_service:
+    if: ${{ inputs.qa_scope == 'lyrics_service' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +72,6 @@ jobs:
             ${{ runner.temp }}/eevee-cache-result.txt
   build:
     if: ${{ inputs.qa_scope != 'lyrics_service' }}
-    needs: lyrics_service
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -86,7 +86,11 @@ jobs:
           xcode-version: '26.3.0'
 
       - name: Run regression tests
-        run: bash Scripts/run-tests.sh
+        run: |
+          bash Tests/SpicyLyricsService/run.sh
+          xcrun swiftc Sources/EeveeSpotify/Premium/Helpers/OfflineHelper.swift Tests/OfflineCacheReset/main.swift -o "$RUNNER_TEMP/eevee-cache-tests"
+          "$RUNNER_TEMP/eevee-cache-tests"
+          bash Scripts/run-tests.sh
 
       - name: Setup Theos
         if: ${{ !inputs.qa_only }}

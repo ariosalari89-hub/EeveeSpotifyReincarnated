@@ -20,7 +20,7 @@ for main_swift in Tests/*/main.swift; do
     extra_sources=()
     case "$suite_name" in
         SpicyLyricsService|OfflineCacheReset)
-            # These run in the required lyrics_service job, including QA-only builds.
+            # buildnopatch.yml runs these before this suite on the same runner.
             continue
             ;;
         LocalAudioImport|LocalAudioNativeArtwork|LocalAudioIOS|SpicyLyricsIOS)
