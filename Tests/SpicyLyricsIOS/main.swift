@@ -828,10 +828,38 @@ struct QAFailure: Error { let message: String }
         checks.append("native settings persist style, speed and dynamic mode across hosts; live preview retains its lyric DOM and native content frame")
     }
 
+    #if arch(x86_64) && targetEnvironment(simulator)
+    // A fresh Intel simulator can spend longer than the complete recovery
+    // window bringing up its shared WebKit services for the very first time.
+    // Verify that the simulator can render a trivial, unrelated local page
+    // before starting any app host. No production timer or check is changed.
+    private func checkSimulatorWebKit() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let probe = WKWebView(frame: CGRect(x: 0, y: 0, width: 32, height: 32), configuration: configuration)
+        source.view.addSubview(probe)
+        defer { probe.removeFromSuperview() }
+        let start = ProcessInfo.processInfo.systemUptime
+        probe.loadHTMLString("<html><body><p id='probe'>Ready</p></body></html>", baseURL: nil)
+        while ProcessInfo.processInfo.systemUptime - start < 90 {
+            if (try? await probe.evaluateJavaScript("document.getElementById('probe')?.textContent === 'Ready'")) as? Bool == true {
+                checks.append("Intel simulator WebKit preflight completed after \(ProcessInfo.processInfo.systemUptime - start)s")
+                return
+            }
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        throw QAFailure(message: "the Intel simulator could not open a standalone local WebKit page")
+    }
+    #endif
+
     func run() async {
         do {
             checkpoint("testing Now Playing menu")
             try testPlayerMenu()
+            #if arch(x86_64) && targetEnvironment(simulator)
+            checkpoint("checking Intel simulator WebKit services")
+            try await checkSimulatorWebKit()
+            #endif
             checkpoint("testing native background preferences")
             try await testBackgroundPreferences()
             checkpoint("starting native availability")

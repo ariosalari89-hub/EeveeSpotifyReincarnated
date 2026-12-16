@@ -122,7 +122,11 @@ xcrun simctl launch "$DEVICE" local.spicylyrics.qa
 # The desktop-parity phases add independent three-surface motion/paint checks;
 # only the overall suite budget grows, not any assertion's sampling deadline.
 QA_LAST_PROGRESS=""
-for iteration in {1..200}; do
+# Intel simulator preflight and each fresh WebKit process are additional
+# host cost. Each interaction still has its own deadline inside the QA app.
+QA_POLLS=200
+if [ "$ARCH" = x86_64 ]; then QA_POLLS=600; fi
+for ((iteration = 1; iteration <= QA_POLLS; ++iteration)); do
   if [ -s "$CONTAINER/Documents/qa-progress.txt" ]; then
     IFS= read -r QA_PROGRESS < "$CONTAINER/Documents/qa-progress.txt" || true
     if [ "$QA_PROGRESS" != "$QA_LAST_PROGRESS" ]; then

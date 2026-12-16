@@ -110,7 +110,6 @@ jobs:
           if-no-files-found: warn
 
       - name: Setup Theos
-        id: theos
         if: ${{ !inputs.qa_only }}
         uses: actions/checkout@v4
         with:
@@ -215,8 +214,30 @@ jobs:
             ${{ runner.temp }}/local-audio-*.png
           if-no-files-found: warn
 
+      - name: Build .deb (rootless)
+        id: package
+        # Compile the package before starting the simulator. Only upload
+        # after all native and WebKit checks have passed.
+        if: ${{ !inputs.qa_only }}
+        env:
+          REPO_SLUG: ${{ github.repository }}
+          IPA_URL: ${{ inputs.ipa_url }}
+        run: |
+          xcodebuild -downloadComponent MetalToolchain
+          if [[ "$(uname -m)" == x86_64 && -z "$IPA_URL" ]]; then
+            THEOS_PACKAGE_SCHEME=rootless make -j3 package FINALPACKAGE=1 \
+              TARGET_CODESIGN=codesign TARGET_CODESIGN_FLAGS="--force --sign - --timestamp=none" \
+              THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
+          else
+            THEOS_PACKAGE_SCHEME=rootless make package FINALPACKAGE=1
+          fi
+          DEB_PATH=$(find packages -name "com.eevee.spotify_*.deb" | head -1)
+          [ -n "$DEB_PATH" ] || { echo "deb not produced" >&2; exit 1; }
+          echo "DEB_PATH=$DEB_PATH"   >> $GITHUB_ENV
+          echo "DEB_NAME=$(basename "$DEB_PATH")" >> $GITHUB_ENV
+
       - name: Test Spicy Lyrics in iOS WebKit and UIKit
-        if: ${{ !cancelled() && (!inputs.qa_only || !startsWith(inputs.qa_scope, 'local_audio')) }}
+        if: ${{ !cancelled() && (steps.package.outcome == 'success' || (inputs.qa_only && !startsWith(inputs.qa_scope, 'local_audio'))) }}
         # Cold simulator setup and the preceding independent native suites took
         # almost ten minutes in 34097103537. Per-assertion deadlines do not grow.
         timeout-minutes: ${{ inputs.mac_host == 'macos-26-intel' && 35 || 20 }}
@@ -266,27 +287,6 @@ jobs:
             ${{ runner.temp }}/qa-caption-after-skip.png
             ${{ runner.temp }}/qa-session.mp4
           if-no-files-found: warn
-
-      - name: Build .deb (rootless)
-        # Compile independently of assertion results to surface integration
-        # errors in the same run. Upload still requires every prior gate to pass.
-        if: ${{ !cancelled() && !inputs.qa_only && steps.theos.outcome == 'success' }}
-        env:
-          REPO_SLUG: ${{ github.repository }}
-          IPA_URL: ${{ inputs.ipa_url }}
-        run: |
-          xcodebuild -downloadComponent MetalToolchain
-          if [[ "$(uname -m)" == x86_64 && -z "$IPA_URL" ]]; then
-            THEOS_PACKAGE_SCHEME=rootless make -j3 package FINALPACKAGE=1 \
-              TARGET_CODESIGN=codesign TARGET_CODESIGN_FLAGS="--force --sign - --timestamp=none" \
-              THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip
-          else
-            THEOS_PACKAGE_SCHEME=rootless make package FINALPACKAGE=1
-          fi
-          DEB_PATH=$(find packages -name "com.eevee.spotify_*.deb" | head -1)
-          [ -n "$DEB_PATH" ] || { echo "deb not produced" >&2; exit 1; }
-          echo "DEB_PATH=$DEB_PATH"   >> $GITHUB_ENV
-          echo "DEB_NAME=$(basename "$DEB_PATH")" >> $GITHUB_ENV
 
       - name: Upload .deb artifact
         if: ${{ !inputs.qa_only }}
