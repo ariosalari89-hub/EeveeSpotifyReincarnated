@@ -16,16 +16,16 @@ class BundleHelper {
         if let path = Bundle.main.path(forResource: bundleName, ofType: "bundle"),
            let b = Bundle(path: path) {
             self.bundle = b
-            NSLog("[EeveeSpotify] Loaded bundle from main bundle: \(path)")
+            eeveeLog("[EeveeSpotify] Loaded bundle from main bundle: \(path)")
         } 
         // If not found, try locating in file system (jailbreak path)
         else {
             let jbPath = EeveeJBRootPath("/Library/Application Support/\(bundleName).bundle")
             if let b = Bundle(path: jbPath) {
                 self.bundle = b
-                NSLog("[EeveeSpotify] Loaded bundle from filesystem: \(jbPath)")
+                eeveeLog("[EeveeSpotify] Loaded bundle from filesystem: \(jbPath)")
             } else {
-                NSLog("[EeveeSpotify] ERROR: Could not find EeveeSpotify.bundle!")
+                eeveeLog("[EeveeSpotify] ERROR: Could not find EeveeSpotify.bundle!")
                 self.bundle = nil
             }
         }
@@ -35,7 +35,7 @@ class BundleHelper {
            let enB = Bundle(path: enPath) {
             self.enBundle = enB
         } else {
-            NSLog("[EeveeSpotify] WARNING: Could not load en.lproj from bundle")
+            eeveeLog("[EeveeSpotify] WARNING: Could not load en.lproj from bundle")
             self.enBundle = nil
         }
     }
@@ -62,8 +62,15 @@ class BundleHelper {
             return value
         }
         
-        return enBundle?.localizedString(forKey: key, value: nil, table: nil) ?? key
+        let fallback = enBundle?.localizedString(forKey: key, value: nil, table: nil) ?? key
+        // An IPA that ships an older strings bundle than the dylib still gets readable text for new keys.
+        return fallback == key ? (Self.builtInStrings[key] ?? key) : fallback
     }
+
+    private static let builtInStrings: [String: String] = [
+        "manage_downloads": "Manage downloads",
+        "manage_downloads_subtitle": "Pixie offline downloads",
+    ]
     
     func resolveConfiguration() throws -> ResolveConfiguration {
         let spotifyVersion = Bundle.main.object(

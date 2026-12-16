@@ -12,8 +12,20 @@ enum SpotifyResponsePatcher {
     private static var _handledCustomizeTasks = Set<Int>()
 
     static var cachedCustomizeData: Data? {
-        get { lock.lock(); defer { lock.unlock() }; return _cachedCustomizeData }
-        set { lock.lock(); defer { lock.unlock() }; _cachedCustomizeData = newValue }
+        get { lock.lock(); defer { lock.unlock() }; return PixieCustomizeRewrite.apply(_cachedCustomizeData) }
+        set {
+            lock.lock(); defer { lock.unlock() }
+            let newValue = PixieCustomizeRewrite.apply(newValue)
+            _cachedCustomizeData = newValue
+            // Mirror to disk: on a warm relaunch the customize fetch comes back
+            // 304 (no body) and the in-memory cache is empty in the new process.
+            // Without the persisted copy there is nothing to replay and
+            // Spotify's disk-cached unpatched config re-enables ad flags —
+            // the fingerprint behind the "random crashes within minutes of
+            // relaunch" reports (empty/unpatched config + ad surfaces that the
+            // tweak then kills mid-render).
+            UserDefaults.cachedCustomizeData = newValue
+        }
     }
 
     static func markCustomizeTaskHandled(_ id: Int) {
@@ -49,9 +61,18 @@ enum SpotifyResponsePatcher {
                 || url.isPushkaTokens
                 || url.path.contains("signup/public") || url.path.contains("apresolve")
                 || url.path.contains("pses/screenconfig")
-                || url.path.contains("v1/customize")
+                || shouldHandleCustomize(url)
         }
         return false
+    }
+
+    // Customize policy shared by shouldBlock/shouldModify. We do NOT blanket-block
+    // customize: when the cache is cold there is nothing to replay, and serving an
+    // empty body re-enables free-tier flags (crash/ad recurrence). Instead we let
+    // the request through to a real 200 (patched on arrival), or synthesize a 200
+    // from cache for 304s — see the URLSession hooks.
+    static func shouldHandleCustomize(_ url: URL) -> Bool {
+        url.isCustomize && UserDefaults.patchType.isPatching
     }
 
     static func shouldModify(_ url: URL) -> Bool {
@@ -61,6 +82,8 @@ enum SpotifyResponsePatcher {
 
         return (shouldReplaceLyrics && url.isLyrics)
             || (shouldPatchPremium && (
+                (url.isNebulaAttributes && NebulaAttributes.isEnabled) ||
+                (url.isRemoteConfiguration && NebulaAttributes.isEnabled) ||
                 url.isBootstrap || url.isCustomize ||
                 url.isPremiumPlanRow || url.isPremiumBadge || url.isPlanOverview ||
                 isDAC
@@ -90,7 +113,7 @@ enum SpotifyResponsePatcher {
         if url.path.contains("pses/screenconfig") {
             return #"{}"#.data(using: .utf8)!
         }
-        if url.path.contains("v1/customize"), let cached = cachedCustomizeData {
+        if shouldHandleCustomize(url), let cached = cachedCustomizeData {
             return cached
         }
         return Data()
@@ -105,6 +128,8 @@ enum SpotifyResponsePatcher {
         case dacEmpty    = "dac"
         case casitaStrip = "casitaStrip"
         case spicyPreview = "spicyPreview"
+        case nebulaAttributes = "nebulaAttributes"
+        case remoteConfiguration = "remoteConfiguration"
     }
 
     struct PatchResult {
@@ -113,6 +138,19 @@ enum SpotifyResponsePatcher {
     }
 
     static func patch(url: URL, buffer: Data) throws -> PatchResult? {
+        // nebula/v1/configuration/attributes is what feeds product state into the
+        // core on 9.2. It normally answers 304 with no body; the request hook in
+        // NebulaAttributes drops the cache validators so a real
+        // AccountAttributesResponse arrives here and can be rewritten to Premium.
+        if url.isNebulaAttributes {
+            guard let rewritten = rewriteAccountAttributesData(buffer) else { return nil }
+            return PatchResult(data: rewritten, tag: .nebulaAttributes)
+        }
+        // 9.2's remote configuration, which the bootstrap and customize rewrites no longer reach.
+        if url.isRemoteConfiguration {
+            guard let rewritten = rewriteRemoteConfigurationData(buffer) else { return nil }
+            return PatchResult(data: rewritten, tag: .remoteConfiguration)
+        }
         if url.isPremiumPlanRow {
             return PatchResult(
                 data: try getPremiumPlanRowData(
@@ -153,9 +191,17 @@ enum SpotifyResponsePatcher {
             ) {
                 return PatchResult(data: restored, tag: .spicyPreview)
             }
+            // Songs with saved provider lyrics get Spotify's own lyrics card under the player.
+            if let withCard = NativeLyricsCard.insert(into: stripped ?? buffer, url: url) {
+                return PatchResult(data: withCard, tag: .casitaStrip)
+            }
             if let stripped {
                 return PatchResult(data: stripped, tag: .casitaStrip)
             }
+            // Ad survived in a feed we parse but found no marker in — visible
+            // only via this log. Testers hitting ads can now hand us the exact
+            // feed + payload size to dig new markers out of.
+            writeDebugLog("[STRIP] no-match \(url.path) size=\(buffer.count)")
             return nil
         }
         return nil

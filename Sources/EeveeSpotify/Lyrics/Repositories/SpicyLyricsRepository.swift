@@ -71,19 +71,19 @@ private final class SpicyLyricsInFlightRequest {
 class SpicyLyricsRepository: LyricsRepository {
 
     static let shared = SpicyLyricsRepository()
-    private init() {
+    init(session: URLSession? = nil, cacheDirectory: URL? = nil) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest  = 15
         config.timeoutIntervalForResource = 15
         config.allowsExpensiveNetworkAccess   = true
         config.allowsConstrainedNetworkAccess = true
         config.waitsForConnectivity = false
-        self.session = URLSession(configuration: config)
+        self.session = session ?? URLSession(configuration: config)
 
-        if let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            let directory = base
+        let defaultDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("EeveeSpotify", isDirectory: true)
                 .appendingPathComponent("SpicyLyrics", isDirectory: true)
+        if let directory = cacheDirectory ?? defaultDirectory {
             do {
                 try FileManager.default.createDirectory(
                     at: directory,

@@ -2,11 +2,13 @@ import SwiftUI
 
 struct EeveeLyricsSettingsView: View {
     @StateObject var viewModel = EeveeLyricsSettingsViewModel()
-    
+    @State private var karaokeOptions: KaraokeOptions = UserDefaults.karaokeOptions
+    @State var spicyLyricsApiKey: String = UserDefaults.spicyLyricsApiKey
+
     var body: some View {
         List {
             lyricsSourceSection()
-            
+
             if viewModel.lyricsSource != .notReplaced {
                 if viewModel.lyricsSource != .genius {
                     geniusFallbackSection()
@@ -15,19 +17,54 @@ struct EeveeLyricsSettingsView: View {
                 hideOnErrorSection()
                 romanizedLyricsSection()
                 
-                if viewModel.lyricsSource == .musixmatch {
-                    musixmatchLanguageSection()
+                if viewModel.lyricsSource.supportsCustomLyricsView {
+                    karaokeAppearanceSection()
+                    SettingsResetSection(visible: karaokeOptions != KaraokeOptions()) { karaokeOptions = KaraokeOptions() }
                 }
             }
-            
+
             SpacerView()
         }
-        .onReceive(viewModel.musixmatchTokenInputAlertPublisher) { showAnonymousTokenOption in
-            showMusixmatchTokenAlert(UserDefaults.lyricsSource, showAnonymousTokenOption)
-        }
-        .listStyle(GroupedListStyle())
-        .disabled(viewModel.isRequestingMusixmatchToken)
+        .eeveeSettingsStyle()
         .animation(.default, value: viewModel.animationValues)
+        .onChange(of: karaokeOptions) { UserDefaults.karaokeOptions = $0 }
+        .onChange(of: spicyLyricsApiKey) { UserDefaults.spicyLyricsApiKey = $0 }
+    }
+
+    @ViewBuilder private func karaokeAppearanceSection() -> some View {
+        Section {
+            Toggle(
+                "karaoke_enabled".localized,
+                isOn: $karaokeOptions.enabled
+            )
+
+            if karaokeOptions.enabled {
+                Picker("karaoke_alignment".localized, selection: $karaokeOptions.textAlignment) {
+                    ForEach(KaraokeTextAlignment.allCases, id: \.self) { alignment in
+                        Text(alignment.displayName).tag(alignment)
+                    }
+                }
+
+                Toggle(
+                    "karaoke_reversed_direction".localized,
+                    isOn: $karaokeOptions.reversedDirection
+                )
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("karaoke_blur_intensity".localized)
+                        Spacer()
+                        Text(String(format: "%.1f", karaokeOptions.blurIntensity))
+                            .foregroundColor(.gray)
+                    }
+                    Slider(value: $karaokeOptions.blurIntensity, in: 0...4, step: 0.1)
+                }
+            }
+        } header: {
+            Text("karaoke_section".localized)
+        } footer: {
+            Text("karaoke_section_footer".localized)
+        }
     }
     
     @ViewBuilder private func geniusFallbackSection() -> some View {
@@ -68,27 +105,6 @@ struct EeveeLyricsSettingsView: View {
             )
         } footer: {
             Text("hide_lyrics_on_error_description".localized)
-        }
-    }
-    
-    @ViewBuilder private func musixmatchLanguageSection() -> some View {
-        Section {
-            HStack {
-                Text("musixmatch_language".localized)
-                
-                Spacer()
-                
-                TextField("en", text: $viewModel.lyricsOptions.musixmatchLanguage)
-                    .frame(maxWidth: 20)
-                    .foregroundColor(.gray)
-            }
-            .icon(
-                "exclamationmark.triangle.fill",
-                color: .yellow,
-                when: $viewModel.showMusixmatchInvalidLanguageWarning
-            )
-        } footer: {
-            Text("musixmatch_language_description".localized)
         }
     }
 }

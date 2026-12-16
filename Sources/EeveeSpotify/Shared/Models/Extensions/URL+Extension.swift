@@ -4,7 +4,17 @@ extension URL {
     var isLyrics: Bool {
         self.path.contains("color-lyrics/v2")
     }
+
+    // Carries the account attributes the 9.2 core enforces - see NebulaAttributes.
+    var isNebulaAttributes: Bool {
+        self.path.contains("nebula/v1/configuration/attributes")
+    }
     
+    // The 9.2 remote configuration, signed in - see rewriteRemoteConfigurationData.
+    var isRemoteConfiguration: Bool {
+        self.path.contains("remote-config-resolver/v3/configuration")
+    }
+
     var isPlanOverview: Bool {
         self.path.contains("GetPlanOverview")
     }
@@ -55,8 +65,13 @@ extension URL {
         self.path.contains("premium-marketing/upsellOffer")
     }
 
+    // ClientMessagingPlatform marketing messages (win-back fullscreens, Home
+    // Premium banners). 9.1.84 renamed the RPC set from FetchMessageList to
+    // FetchMessage / FetchMessageForPreview on
+    // com.spotify.pendragon.v1.ClientMessageService; "FetchMessage" is a
+    // substring of all three, so one match covers every known variant.
     var isPendragonFetchMessageList: Bool {
-        self.path.contains("pendragon") && self.path.contains("FetchMessageList")
+        self.path.contains("pendragon") && self.path.contains("FetchMessage")
     }
 
     var isPushkaTokens: Bool {
@@ -73,7 +88,7 @@ extension URL {
         }
         
         // Block all other spclient /ads/* endpoints
-        if path.contains("/ads/") {
+        if path.contains("/ads/") || path.hasSuffix("/ads") {
             return true
         }
         

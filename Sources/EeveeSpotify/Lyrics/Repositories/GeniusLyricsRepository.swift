@@ -1,6 +1,7 @@
 import Foundation
 
 class GeniusLyricsRepository: LyricsRepository {
+    static let shared = GeniusLyricsRepository()
     private let jsonDecoder: JSONDecoder
     private let apiUrl = "https://api.genius.com"
     private let session: URLSession
@@ -42,8 +43,8 @@ class GeniusLyricsRepository: LyricsRepository {
             semaphore.signal()
         }
 
-        task.resume()
-        semaphore.wait()
+        try LyricsDownloadHTTP.start(task)
+        try LyricsDownloadHTTP.wait(semaphore, task: task)
 
         if let error = error {
             throw error
