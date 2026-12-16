@@ -134,7 +134,9 @@ final class SpicyLyricsPlaybackBridge {
     func resumeAwaitingObservation() {}
 }
 
+func savedSpicyRendererPayload(trackId: String) -> Data? { nil }
 final class SpicyLyricsRepository {
+    static func failureMessage(for error: Error) -> String { "Lyrics are temporarily unavailable." }
     static let shared = SpicyLyricsRepository()
     func rendererPayloadData(for trackID: String, forceRefresh: Bool, shouldContinue: () -> Bool) throws -> Data {
         let tokens: [[String: Any]] = (0..<14).map { index in

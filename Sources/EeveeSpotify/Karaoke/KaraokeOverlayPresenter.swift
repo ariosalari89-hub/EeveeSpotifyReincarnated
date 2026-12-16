@@ -24,6 +24,10 @@ final class KaraokeOverlayPresenter {
             writeDebugLog("[Karaoke] present() called but no top view controller found")
             return
         }
+        if UserDefaults.lyricsSource == .spicylyrics {
+            SpicyLyricsFullscreenCoordinator.shared.open(from: host)
+            return
+        }
         guard let trackId = KaraokePlaybackTracker.shared.currentTrackId(),
               let lyrics = KaraokeLyricsStore.shared.lyrics(forTrackId: trackId) else {
             writeDebugLog("[Karaoke] present() called but no karaoke (Syllable) data available for current track")

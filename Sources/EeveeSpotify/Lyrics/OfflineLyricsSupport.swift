@@ -128,6 +128,20 @@ func savedOfflineLyricsEntry(trackId: String, allowOtherProvider: Bool) -> Offli
     return allowOtherProvider ? otherProviderLyricsEntry(trackId: trackId, source: source) : nil
 }
 
+/// The custom renderer uses the same downloaded file and deletion policy as
+/// native offline lyrics; its word timing is not reconstructed from line text.
+func savedSpicyRendererPayload(trackId: String) -> Data? {
+    guard let entry = OfflineLyricsStore.shared.entry(trackId: trackId,
+            source: LyricsSource.spicylyrics.rawValue, options: UserDefaults.lyricsOptions),
+          let encoded = entry.karaoke,
+          let karaoke = try? JSONDecoder().decode(KaraokeLyricsDto.self, from: encoded),
+          let data = karaoke.rendererData,
+          let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          document["Type"] is String else { return nil }
+    if let id = document["id"] as? String, id != trackId { return nil }
+    return data
+}
+
 /// The newest text saved with a provider other than `source`.
 func otherProviderLyricsEntry(trackId: String, source: LyricsSource) -> OfflineLyricsStore.Entry? {
     guard source.isReplacingLyrics else { return nil }

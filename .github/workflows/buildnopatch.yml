@@ -236,6 +236,7 @@ jobs:
         env:
           REPO_SLUG: ${{ github.repository }}
         run: |
+          xcodebuild -downloadComponent MetalToolchain
           THEOS_PACKAGE_SCHEME=rootless make package FINALPACKAGE=1
           DEB_PATH=$(find packages -name "com.eevee.spotify_*.deb" | head -1)
           [ -n "$DEB_PATH" ] || { echo "deb not produced" >&2; exit 1; }

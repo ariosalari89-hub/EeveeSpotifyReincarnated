@@ -22,22 +22,12 @@ final class KaraokeBackgroundRenderer: NSObject, MTKViewDelegate {
         guard let queue = device.makeCommandQueue() else { return nil }
         self.commandQueue = queue
 
-        // Theos has no built-in Metal shader compilation step (unlike an
-        // Xcode app target's build phases), so the Makefile compiles
-        // KaraokeBackgroundShader.metal by hand into a .metallib staged
-        // at this fixed path alongside the tweak's own dylib, rather than
-        // relying on device.makeDefaultLibrary(bundle:) — which expects
-        // Xcode's automatic shader embedding and would not find a
-        // manually-built .metallib here. UNTESTED end-to-end: the
-        // Makefile step that produces this file could not be verified
-        // (no Theos/Metal toolchain available), so if this path doesn't
-        // exist or doesn't load, check the Makefile's internal-stage
-        // Metal compile step first.
-        let metallibPath = "/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib"
-        guard let library = try? device.makeLibrary(filepath: metallibPath),
+        // The bundle travels with both sideloaded and jailbroken installs.
+        guard let metallibURL = BundleHelper.shared.resourceURL("KaraokeBackgroundShader", withExtension: "metallib"),
+              let library = try? device.makeLibrary(URL: metallibURL),
               let vertexFn = library.makeFunction(name: "karaoke_bg_vertex"),
               let fragmentFn = library.makeFunction(name: "karaoke_bg_fragment") else {
-            writeDebugLog("[Karaoke] Metal shader library not found at \(metallibPath) — falling back to placeholder background")
+            writeDebugLog("[Karaoke] Bundled Metal shader unavailable — falling back to placeholder background")
             return nil
         }
 

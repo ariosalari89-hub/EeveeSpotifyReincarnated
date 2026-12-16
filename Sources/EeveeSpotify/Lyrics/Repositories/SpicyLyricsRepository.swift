@@ -3,7 +3,7 @@ import CoreFoundation
 
 private enum SpicyLyricsServiceError: Error {
     case cancelled
-    case queued
+    case queued(TimeInterval?)
     case rateLimited
     case transportStatus(Int, TimeInterval?)
 }
@@ -39,6 +39,7 @@ private struct SpicyLyricsResolvedPayload {
     let type: String
     let fidelity: SpicyLyricsPayloadFidelity
     let entryCount: Int
+    let karaoke: KaraokeLyricsDto
 }
 
 private final class SpicyLyricsInFlightRequest {
@@ -102,7 +103,7 @@ class SpicyLyricsRepository: LyricsRepository {
     // Static is a valid final result for some songs, but the service can also
     // briefly return it while a timed AML payload is becoming available. Keep
     // it only long enough to prevent an immediate duplicate attachment from
-    // repeating the bounded upgrade probes.
+    // repeating a request while the provider's generated answer settles.
     private static let staticRendererCacheLifetime: TimeInterval = 30
     private static let maximumMemoryCacheEntries = 32
 
@@ -273,10 +274,6 @@ class SpicyLyricsRepository: LyricsRepository {
         }
     }
 
-    // MARK: - Token wait
-    //
-    // Poll for spotifyAccessToken up to `timeout` seconds.
-    // Returns the token or nil if not available in time.
     // MARK: - Network
 
     private func performNetworkQuery(trackId: String) throws -> Data {
@@ -320,7 +317,7 @@ class SpicyLyricsRepository: LyricsRepository {
                 throw LyricsError.invalidSpicyKey
             }
             if statusCode == 404 { throw LyricsError.noSuchSong }
-            if statusCode == 503 { throw SpicyLyricsServiceError.queued }
+            if statusCode == 503 { throw SpicyLyricsServiceError.queued(retryAfter) }
             if statusCode == 429 { throw SpicyLyricsServiceError.rateLimited }
             throw SpicyLyricsServiceError.transportStatus(statusCode, retryAfter)
         }
@@ -388,6 +385,9 @@ class SpicyLyricsRepository: LyricsRepository {
         trackId: String,
         origin: String
     ) throws -> SpicyLyricsResolvedPayload {
+        if let responseID = packed["id"]?.stringValue, responseID != trackId {
+            throw LyricsError.trackMismatch
+        }
         guard let type = packed["Type"]?.stringValue else {
             writeDebugLog("[SpicyLyrics] Missing Type in \(origin) payload for \(trackId)")
             throw LyricsError.decodingError
@@ -402,7 +402,7 @@ class SpicyLyricsRepository: LyricsRepository {
             + "origin=\(origin) for \(trackId)"
         )
 
-        let dto: LyricsDto
+        var dto: LyricsDto
         switch type {
         case "Syllable": dto = parseSyllableLyrics(packed)
         case "Line": dto = parseLineLyrics(packed)
@@ -412,12 +412,14 @@ class SpicyLyricsRepository: LyricsRepository {
             throw LyricsError.decodingError
         }
 
+        dto.providerCredit = Self.providerCredit(packed)
         return SpicyLyricsResolvedPayload(
             rendererData: rendererData,
             dto: dto,
             type: type,
             fidelity: SpicyLyricsPayloadFidelity(type: type),
-            entryCount: contentCount
+            entryCount: contentCount,
+            karaoke: makeKaraoke(packed, rendererData: rendererData)
         )
     }
 
@@ -528,9 +530,11 @@ class SpicyLyricsRepository: LyricsRepository {
     // MARK: Static lyrics
 
     private func parseStaticLyrics(_ root: SLObjPackValue) -> LyricsDto {
-        let rawLines = root["Lines"]?.arrayValue ?? []
+        let rawLines = root["Lines"]?.arrayValue ?? (root["Content"]?.arrayValue ?? []).filter {
+            $0["Type"]?.stringValue == "Vocal"
+        }
         let lines = rawLines.compactMap { entry -> LyricsLineDto? in
-            guard let text = entry["Text"]?.stringValue else { return nil }
+            guard let text = entry["Lead"]?["Text"]?.stringValue ?? entry["Text"]?.stringValue else { return nil }
             return LyricsLineDto(content: text.lyricsNoteIfEmpty, offsetMs: nil)
         }
         let romanization: LyricsRomanizationStatus = lines.map(\.content).canBeRomanized
@@ -540,6 +544,57 @@ class SpicyLyricsRepository: LyricsRepository {
 
     private func emptyDto() -> LyricsDto {
         LyricsDto(lines: [], timeSynced: false, romanization: .original)
+    }
+
+    private static func providerCredit(_ root: SLObjPackValue) -> String {
+        switch root["source"]?.stringValue {
+        case "apple_music": return "Apple Music"
+        case "spicy_lyrics":
+            var parts = [providerName]
+            let attribution = root["UploadAttribution"]
+            for (role, label) in [("Maker", "lyrics_made_by"), ("Uploader", "lyrics_uploaded_by")] {
+                if let name = attribution?[role]?["username"]?.stringValue, !name.isEmpty {
+                    parts.append("\(label.localized) \(name)")
+                }
+            }
+            return parts.joined(separator: " · ")
+        default: return "Unknown source"
+        }
+    }
+
+    private func makeKaraoke(_ root: SLObjPackValue, rendererData: Data) -> KaraokeLyricsDto {
+        let lines: [KaraokeLineDto] = (root["Content"]?.arrayValue ?? []).compactMap { entry in
+            guard entry["Type"]?.stringValue == "Vocal" else { return nil }
+            let lead = entry["Lead"] ?? entry
+            let start = lead["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? 0
+            let end = lead["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? start
+            let syllables: [KaraokeSyllableDto]
+            if let raw = lead["Syllables"]?.arrayValue, !raw.isEmpty {
+                syllables = raw.compactMap { syllable in
+                    guard let text = syllable["Text"]?.stringValue else { return nil }
+                    let syllableStart = syllable["StartTime"]?.doubleValue.map { Int($0 * 1000) } ?? start
+                    return KaraokeSyllableDto(text: text, startMs: syllableStart,
+                        endMs: syllable["EndTime"]?.doubleValue.map { Int($0 * 1000) } ?? syllableStart,
+                        isPartOfWord: syllable["IsPartOfWord"]?.boolValue ?? false)
+                }
+            } else {
+                syllables = (lead["Text"]?.stringValue ?? "").split(separator: " ").map {
+                    KaraokeSyllableDto(text: String($0), startMs: start, endMs: start, isPartOfWord: false)
+                }
+            }
+            guard !syllables.isEmpty else { return nil }
+            return KaraokeLineDto(syllables: syllables, startMs: start, endMs: end)
+        }
+        let attribution = root["UploadAttribution"]
+        return KaraokeLyricsDto(lines: lines,
+            songWriters: root["SongWriters"]?.arrayValue?.compactMap(\.stringValue) ?? [],
+            providerCode: root["source"]?.stringValue,
+            providerName: root["source"]?.stringValue == "apple_music" ? "Apple Music" : Self.providerName,
+            uploaderName: attribution?["Uploader"]?["username"]?.stringValue,
+            uploaderUrl: attribution?["Uploader"]?["url"]?.stringValue,
+            makerName: attribution?["Maker"]?["username"]?.stringValue,
+            makerUrl: attribution?["Maker"]?["url"]?.stringValue,
+            rendererData: rendererData)
     }
 
     // MARK: - LyricsRepository
@@ -661,62 +716,9 @@ class SpicyLyricsRepository: LyricsRepository {
         trackId: String,
         shouldContinue: () -> Bool
     ) throws -> SpicyLyricsResolvedPayload {
-        var best = try fetchRemotePayload(
-            trackId: trackId,
-            shouldContinue: shouldContinue
-        )
-
-        // The service can return Static, Line and Syllable payloads for the
-        // same track in adjacent requests. That race was visible in the device
-        // log: the lower-fidelity response sometimes landed last and made a
-        // timed song look completely inert. Probe every non-syllable result on
-        // a short bounded schedule, then retain the best response. This also
-        // lets a transient Line result upgrade to the word-timed payload used
-        // by desktop Spicy Lyrics.
-        guard best.fidelity != .syllable else { return best }
-        let upgradeDelays: [TimeInterval] = [0.16, 0.38, 0.72]
-        for (offset, delay) in upgradeDelays.enumerated() {
-            let attempt = offset + 1
-            try waitForRetry(delay, shouldContinue: shouldContinue)
-            do {
-                let candidate = try fetchRemotePayload(
-                    trackId: trackId,
-                    shouldContinue: shouldContinue
-                )
-                if isHigherQuality(candidate, than: best) {
-                    writeDebugLog(
-                        "[SpicyLyrics] Upgraded \(trackId) from \(best.type) to \(candidate.type) "
-                        + "on probe \(attempt)"
-                    )
-                    best = candidate
-                } else {
-                    writeDebugLog(
-                        "[SpicyLyrics] Timing upgrade probe \(attempt) kept \(best.type) for \(trackId)"
-                    )
-                }
-                if best.fidelity == .syllable { break }
-            } catch SpicyLyricsServiceError.cancelled {
-                throw SpicyLyricsServiceError.cancelled
-            } catch {
-                writeDebugLog(
-                    "[SpicyLyrics] Timing upgrade probe \(attempt) failed for \(trackId): \(error)"
-                )
-                break
-            }
-        }
-        writeDebugLog(
-            "[SpicyLyrics] Selected \(best.type), entries=\(best.entryCount) for \(trackId)"
-        )
-        return best
-    }
-
-    private func isHigherQuality(
-        _ lhs: SpicyLyricsResolvedPayload,
-        than rhs: SpicyLyricsResolvedPayload
-    ) -> Bool {
-        if lhs.fidelity != rhs.fidelity { return lhs.fidelity.rawValue > rhs.fidelity.rawValue }
-        if lhs.entryCount != rhs.entryCount { return lhs.entryCount > rhs.entryCount }
-        return lhs.rendererData.count > rhs.rendererData.count
+        // The official endpoint already selects its best available document.
+        // Later refreshes still pass through the quality-preserving cache.
+        try fetchRemotePayload(trackId: trackId, shouldContinue: shouldContinue)
     }
 
     private func fetchRemotePayload(
@@ -729,8 +731,11 @@ class SpicyLyricsRepository: LyricsRepository {
             do {
                 let response = try performNetworkQuery(trackId: trackId)
                 return try decodeNetworkResponse(response, trackId: trackId)
-            } catch SpicyLyricsServiceError.queued {
-                let delay = min(10, 2 * pow(1.5, Double(queuedAttempt)))
+            } catch SpicyLyricsServiceError.queued(let retryAfter) {
+                guard queuedAttempt < 5 else { throw SpicyLyricsServiceError.queued(retryAfter) }
+                let delay = max(retryAfter ?? 0, min(10, 2 * pow(1.5, Double(queuedAttempt))))
+                // A longer server delay belongs to a later user retry.
+                guard delay <= 30 else { throw SpicyLyricsServiceError.queued(retryAfter) }
                 queuedAttempt += 1
                 writeDebugLog(
                     "[SpicyLyrics] \(trackId) queued; retry \(queuedAttempt) in \(delay)s"
@@ -744,36 +749,32 @@ class SpicyLyricsRepository: LyricsRepository {
 
     func getLyrics(_ query: LyricsSearchQuery, options: LyricsOptions) throws -> LyricsDto {
         let trackId = query.spotifyTrackId
-        guard !trackId.isEmpty else {
-            writeDebugLog("[SpicyLyrics] Empty track ID")
+        guard trackId.range(of: "^[A-Za-z0-9]{22}$", options: .regularExpression) != nil else {
             throw LyricsError.noSuchSong
         }
-        do {
-            return try resolvedPayload(
-                for: trackId,
-                forceRefresh: false,
-                shouldContinue: { true }
-            ).dto
-        } catch let error as LyricsError {
-            throw error
-        } catch {
-            writeDebugLog("[SpicyLyrics] Native lyrics fetch failed for \(trackId): \(error)")
-            throw LyricsError.unknownError
+        let payload = try resolvedPayload(for: trackId, forceRefresh: false, shouldContinue: { true })
+        if LyricsDownloadHTTP.isDownloading {
+            LyricsDownloadHTTP.downloadedKaraoke = payload.karaoke
+        } else if payload.dto.timeSynced {
+            KaraokeLyricsStore.shared.set(trackId: trackId, lyrics: payload.karaoke)
         }
+        return payload.dto
     }
 
     /// Returns the lossless Spicy Lyrics payload used by the local full-screen
     /// renderer. Timed payloads and 404s use the desktop three-day lifetime;
     /// Static payloads expire quickly because a timed AML response may become
-    /// available moments later. A queued (inner HTTP 503) response is retried
-    /// with desktop's 2s × 1.5 backoff, capped at 10s, until superseded.
+    /// available moments later. A queued HTTP 503 response gets at most five
+    /// retries, respects Retry-After, and is never cached as a missing song.
     /// This intentionally contains no Spotify access token.
     func rendererPayloadData(
         for trackId: String,
         forceRefresh: Bool = false,
         shouldContinue: @escaping () -> Bool = { true }
     ) throws -> Data {
-        guard !trackId.isEmpty else { throw LyricsError.noSuchSong }
+        guard trackId.range(of: "^[A-Za-z0-9]{22}$", options: .regularExpression) != nil else {
+            throw LyricsError.noSuchSong
+        }
 
         return try resolvedPayload(
             for: trackId,
@@ -786,10 +787,31 @@ class SpicyLyricsRepository: LyricsRepository {
         _ delay: TimeInterval,
         shouldContinue: () -> Bool
     ) throws {
-        let deadline = Date(timeIntervalSinceNow: delay)
-        while Date() < deadline {
+        let deadline = ProcessInfo.processInfo.systemUptime + delay
+        while ProcessInfo.processInfo.systemUptime < deadline {
             guard shouldContinue() else { throw SpicyLyricsServiceError.cancelled }
-            Thread.sleep(forTimeInterval: min(0.1, max(0, deadline.timeIntervalSinceNow)))
+            Thread.sleep(forTimeInterval: min(0.1, max(0, deadline - ProcessInfo.processInfo.systemUptime)))
         }
+    }
+
+    static func failureMessage(for error: Error) -> String {
+        if let lyricsError = error as? LyricsError {
+            switch lyricsError {
+            case .invalidSpicyKey: return "The Spicy Lyrics API key was rejected. Check Lyrics settings."
+            case .noSuchSong: return "No lyrics are available for this song yet."
+            default: break
+            }
+        }
+        if let transport = error as? URLError, transport.code == .notConnectedToInternet {
+            return "You're offline and this song's lyrics haven't been saved."
+        }
+        if let service = error as? SpicyLyricsServiceError {
+            switch service {
+            case .queued: return "Lyrics are still being prepared. Try again shortly."
+            case .rateLimited: return "Spicy Lyrics is receiving too many requests. Try again shortly."
+            default: break
+            }
+        }
+        return "Lyrics are temporarily unavailable. Try again."
     }
 }

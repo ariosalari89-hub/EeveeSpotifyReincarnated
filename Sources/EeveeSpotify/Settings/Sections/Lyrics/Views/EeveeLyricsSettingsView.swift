@@ -38,7 +38,7 @@ struct EeveeLyricsSettingsView: View {
                 isOn: $karaokeOptions.enabled
             )
 
-            if karaokeOptions.enabled {
+            if karaokeOptions.enabled && viewModel.lyricsSource != .spicylyrics {
                 Picker("karaoke_alignment".localized, selection: $karaokeOptions.textAlignment) {
                     ForEach(KaraokeTextAlignment.allCases, id: \.self) { alignment in
                         Text(alignment.displayName).tag(alignment)

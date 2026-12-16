@@ -26,7 +26,7 @@ struct LyricsDto {
     var lines: [LyricsLineDto]
     var timeSynced: Bool
     var romanization: LyricsRomanizationStatus
-    var providerCredit: String?
+    var providerCredit: String? = nil
 }
 
 final class KaraokeLyricsStore {
@@ -81,6 +81,13 @@ let spicy = SpicyLyricsRepository.shared
 func fetch(_ repo: LyricsRepository, _ replies: [ProviderFixture.Reply]) throws -> LyricsDto {
     ProviderFixture.replies = replies
     defer { precondition(ProviderFixture.replies.isEmpty, "a reply was not requested") }
+    // Each scenario gets an isolated cache. Cache reuse itself is covered by
+    // SpicyLyricsService; these cases exercise provider HTTP semantics.
+    if repo is SpicyLyricsRepository {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("provider-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return try SpicyLyricsRepository(cacheDirectory: directory).getLyrics(query, options: options)
+    }
     return try repo.getLyrics(query, options: options)
 }
 func download(_ repo: LyricsRepository, _ replies: [ProviderFixture.Reply]) throws -> LyricsDto {
@@ -132,5 +139,7 @@ precondition(result7.lines.first?.content == "words" && KaraokeLyricsStore.share
 do { _ = try download(spicy, [.http(503, "")]); fatalError("queued accepted") }
 catch let error as LyricsProviderHTTPError { precondition(error.status == 503) }
 do { _ = try download(spicy, [.http(404, "")]); fatalError("missing accepted") } catch LyricsError.noSuchSong {}
-do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("playback failure changed") } catch LyricsError.noSuchSong {}
+do { _ = try fetch(spicy, [.http(500, "{}")]); fatalError("server failure accepted") }
+catch LyricsError.noSuchSong { fatalError("temporary provider outage was treated as missing lyrics") }
+catch {}
 print("Providers: playback unchanged; downloads read the same text and keep failures apart from missing songs")

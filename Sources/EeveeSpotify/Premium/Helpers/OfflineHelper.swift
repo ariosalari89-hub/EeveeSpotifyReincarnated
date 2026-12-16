@@ -19,9 +19,10 @@ class OfflineHelper {
     static func resetData(clearCaches: Bool = false,
                           applicationSupportDirectory: URL, cachesDirectory: URL) {
         let manager = FileManager.default
-        try? manager.removeItem(at: applicationSupportDirectory.appendingPathComponent("PersistentCache"))
         try? manager.removeItem(at: applicationSupportDirectory.appendingPathComponent("remote-config"))
         if clearCaches {
+            // Only the explicit cache reset may remove music and its local index.
+            try? manager.removeItem(at: applicationSupportDirectory.appendingPathComponent("PersistentCache"))
             try? manager.removeItem(at: cachesDirectory)
         }
     }

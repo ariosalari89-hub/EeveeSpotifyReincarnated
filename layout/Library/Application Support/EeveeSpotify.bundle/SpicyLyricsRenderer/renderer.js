@@ -673,7 +673,7 @@
       dom.lyrics.appendChild(element);
     });
 
-    if (state.surface === "fullscreen") {
+    if (normalized.attribution) {
       const credit = document.createElement("footer");
       credit.className = "lyrics-credit";
       const provider = document.createElement("p");

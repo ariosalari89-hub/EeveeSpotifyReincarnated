@@ -144,7 +144,10 @@ verify("offline download saves timing without changing current playback lyrics")
     let before = KaraokeLyricsStore.shared.publications
     return try LyricsDownloadHTTP.perform(isCancelled: { false }) {
         _ = try cached.getLyrics(query(), options: options)
-        return LyricsDownloadHTTP.downloadedKaraoke?.lines.first?.syllables.count == 3
+        guard let saved = LyricsDownloadHTTP.downloadedKaraoke else { return false }
+        let restored = try JSONDecoder().decode(KaraokeLyricsDto.self, from: JSONEncoder().encode(saved))
+        let restoredBody = try JSONSerialization.jsonObject(with: restored.rendererData ?? Data()) as? NSDictionary
+        return restoredBody?.isEqual(to: body) == true && saved.lines.first?.syllables.count == 3
             && KaraokeLyricsStore.shared.publications == before
     }
 }

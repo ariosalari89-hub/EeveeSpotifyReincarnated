@@ -451,11 +451,17 @@ final class SpicyLyricsFullscreenHost: NSObject, WKScriptMessageHandler, WKNavig
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                let data = try SpicyLyricsRepository.shared.rendererPayloadData(
-                    for: trackID,
-                    forceRefresh: force,
-                    shouldContinue: { !cancellation.isCancelled }
-                )
+                let data: Data
+                do {
+                    data = try SpicyLyricsRepository.shared.rendererPayloadData(
+                        for: trackID, forceRefresh: force,
+                        shouldContinue: { !cancellation.isCancelled }
+                    )
+                } catch {
+                    guard !cancellation.isCancelled,
+                          let saved = savedSpicyRendererPayload(trackId: trackID) else { throw error }
+                    data = saved
+                }
                 let lyrics = try JSONSerialization.jsonObject(with: data, options: [])
                 DispatchQueue.main.async {
                     guard let self,
@@ -492,7 +498,7 @@ final class SpicyLyricsFullscreenHost: NSObject, WKScriptMessageHandler, WKNavig
                             "state": "failed",
                             "trackId": trackID,
                             "generation": generation,
-                            "message": "Lyrics are temporarily unavailable."
+                            "message": SpicyLyricsRepository.failureMessage(for: error)
                         ])
                         self.revealWatchdog?.invalidate()
                         self.revealWatchdog = nil

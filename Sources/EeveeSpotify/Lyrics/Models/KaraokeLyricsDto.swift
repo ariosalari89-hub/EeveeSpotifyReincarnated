@@ -105,4 +105,7 @@ struct KaraokeLyricsDto: Codable {
     var uploaderUrl: String? = nil
     var makerName: String? = nil
     var makerUrl: String? = nil
+    /// Lossless Spicy document, including backing vocals and translations, saved
+    /// by the existing offline lyrics store alongside its native projection.
+    var rendererData: Data? = nil
 }

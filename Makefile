@@ -43,6 +43,7 @@ include $(THEOS_MAKE_PATH)/tweak.mk
 KARAOKE_SHADER_SRC = Sources/EeveeSpotify/Karaoke/KaraokeBackgroundShader.metal
 KARAOKE_SHADER_AIR = $(THEOS_OBJ_DIR)/KaraokeBackgroundShader.air
 KARAOKE_SHADER_LIB = $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/KaraokeBackgroundShader.metallib
+KARAOKE_SHADER_BUNDLE = $(THEOS_STAGING_DIR)/Library/Application Support/EeveeSpotify.bundle/KaraokeBackgroundShader.metallib
 
 internal-stage::
 	# Bundle EeveeSwiftProtobuf.framework into the package. Renamed from
@@ -67,7 +68,7 @@ internal-stage::
 	#
 	# Remove stale artifacts first so a failed compile can never leave a
 	# previous .metallib staged next to the dylib.
-	@rm -f $(KARAOKE_SHADER_AIR) $(KARAOKE_SHADER_LIB)
+	@rm -f $(KARAOKE_SHADER_AIR) $(KARAOKE_SHADER_LIB) "$(KARAOKE_SHADER_BUNDLE)"
 ifeq ($(SKIP_KARAOKE_SHADER),1)
 	@echo "warning: SKIP_KARAOKE_SHADER=1 — not building KaraokeBackgroundShader.metallib"
 	@echo "warning: the karaoke background will use the placeholder gradient"
@@ -83,6 +84,9 @@ else
 		echo "error: could not link $(KARAOKE_SHADER_AIR) into a .metallib"; \
 		exit 1; \
 	}
+	# Sideloaded IPAs load resources from the app's EeveeSpotify.bundle.
+	mkdir -p "$(THEOS_STAGING_DIR)/Library/Application Support/EeveeSpotify.bundle"
+	cp $(KARAOKE_SHADER_LIB) "$(KARAOKE_SHADER_BUNDLE)"
 	@echo "staged KaraokeBackgroundShader.metallib"
 endif
 
