@@ -73,7 +73,7 @@ ifeq ($(SKIP_KARAOKE_SHADER),1)
 	@echo "warning: SKIP_KARAOKE_SHADER=1 — not building KaraokeBackgroundShader.metallib"
 	@echo "warning: the karaoke background will use the placeholder gradient"
 else
-	@xcrun -sdk iphoneos metal -c $(KARAOKE_SHADER_SRC) -o $(KARAOKE_SHADER_AIR) || { \
+	@xcrun -sdk iphoneos metal -std=ios-metal2.3 -mios-version-min=14.0 -c $(KARAOKE_SHADER_SRC) -o $(KARAOKE_SHADER_AIR) || { \
 		echo "error: could not compile $(KARAOKE_SHADER_SRC)"; \
 		echo "error: if that mentions 'missing Metal Toolchain', install it with:"; \
 		echo "error:     xcodebuild -downloadComponent MetalToolchain"; \
