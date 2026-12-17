@@ -5,6 +5,7 @@ struct NowPlayingBarSettingsView: View {
     @State private var flagsVersion = 0
     @State private var flagsDefault = FlagOverrides.areDefault(NowPlayingBarSettingsView.flags.map(\.1))
     private let launchHideConnect = UserDefaults.nowPlayingBarOptions.hideConnect
+    private let launchPlaybackButtons = UserDefaults.nowPlayingBarOptions.playbackButtons
 
     private static let flags: [(String, String)] = [
         ("npb_flag_two_lines", "ios-feature-nowplayingbar.two_lines_information_unit"),
@@ -24,6 +25,7 @@ struct NowPlayingBarSettingsView: View {
             }
 
             Section(footer: Text("restart_is_required_description".localized)) {
+                SettingsToggle(title: "npb_transport".localized, icon: "playpause.fill", color: .green, isOn: $options.playbackButtons)
                 SettingsToggle(title: "npb_hide_connect".localized, icon: "hifispeaker.fill", color: .gray, isOn: $options.hideConnect)
             }
 
@@ -38,7 +40,7 @@ struct NowPlayingBarSettingsView: View {
                 flagsVersion += 1
             }
 
-            if options.hideConnect != launchHideConnect {
+            if options.hideConnect != launchHideConnect || options.playbackButtons != launchPlaybackButtons {
                 Section {
                     Button(action: exitApplication) {
                         Text("restart_now".localized).fontWeight(.semibold).frame(maxWidth: .infinity)

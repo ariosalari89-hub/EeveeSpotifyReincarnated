@@ -65,6 +65,7 @@ class SponsorBlockStateObservableHook: ClassHook<NSObject> {
             }
             eeveeRegisteredObservable = observable
             eeveeObserver.esperantoPlayer = observable
+            SpicyLyricsPlaybackBridge.shared.observeMiniPlayer(observable)
             writeDebugLog("[SB] registering observer on SPTEsperantoPlayer via provideStateObservable")
             PlayerServiceObservation.register(eeveeObserver, onStateObservable: observable)
         }

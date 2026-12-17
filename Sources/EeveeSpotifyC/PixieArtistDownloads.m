@@ -67,6 +67,27 @@ static Method songDownloadAction(void) {
 
 BOOL EeveePixieSongActionAvailable(void) { return songDownloadAction() != NULL; }
 
+static Method selectedSongAction(void) {
+    Class cls = NSClassFromString(@"SAPSettingsActions");
+    Method method = cls ? class_getClassMethod(cls, @selector(downloadSongWithURI:title:)) : NULL;
+    const char *signature = method ? method_getTypeEncoding(method) : NULL;
+    return signature && strcmp(signature, "v32@0:8@16@24") == 0 ? method : NULL;
+}
+
+BOOL EeveePixieSelectedSongAvailable(void) { return selectedSongAction() != NULL; }
+
+BOOL EeveePixieDownloadSelectedSong(NSString *uri, NSString *title) {
+    Method method = selectedSongAction();
+    if (!NSThread.isMainThread || !method || uri.length != 36 || ![uri hasPrefix:@"spotify:track:"]) return NO;
+    NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:
+                                 @"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"].invertedSet;
+    if ([uri rangeOfCharacterFromSet:invalid options:0 range:NSMakeRange(14, 22)].location != NSNotFound) return NO;
+    Class cls = NSClassFromString(@"SAPSettingsActions");
+    ((void (*)(Class, SEL, NSString *, NSString *))method_getImplementation(method))
+        (cls, @selector(downloadSongWithURI:title:), uri, title);
+    return YES;
+}
+
 BOOL EeveePixieShowSongDownload(void) {
     Method method = songDownloadAction();
     if (!NSThread.isMainThread || !method) return NO;

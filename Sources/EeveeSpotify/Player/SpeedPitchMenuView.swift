@@ -14,8 +14,15 @@ final class SpeedPitchMenuView: UIView {
     // open or closed for the rest of the session.
     private static var isOpen = false
 
+    var showsPlaybackControls = true {
+        didSet {
+            row.isHidden = !showsPlaybackControls
+            panel.isHidden = !showsPlaybackControls
+        }
+    }
     var menuHeight: CGFloat {
-        downloadHeight + Self.rowHeight + (Self.isOpen ? 2 * Self.sliderHeight + Self.switchHeight + Self.panelBottom : 0)
+        guard showsPlaybackControls else { return downloadHeight }
+        return downloadHeight + Self.rowHeight + (Self.isOpen ? 2 * Self.sliderHeight + Self.switchHeight + Self.panelBottom : 0)
     }
 
     // the face and size of Spotify's own rows in this menu, so the row follows the iOS text size as they do.
@@ -39,11 +46,13 @@ final class SpeedPitchMenuView: UIView {
     private let downloadIcon = UIImageView()
     private let downloadTitle = UILabel()
     private var downloadID: String?
+    private var selectedTitle: String?
     private var downloadHeight: CGFloat { downloadID == nil ? 0 : Self.rowHeight }
 
-    func addSongDownload(for trackID: String) {
+    func addSongDownload(for trackID: String, selectedTitle: String? = nil) {
         guard downloadID == nil else { return }
         downloadID = trackID
+        self.selectedTitle = selectedTitle
         download.accessibilityIdentifier = "eevee-now-playing-download"
         download.isAccessibilityElement = true
         download.accessibilityTraits = .button
@@ -68,7 +77,7 @@ final class SpeedPitchMenuView: UIView {
 
     @objc private func downloadSong() {
         guard let downloadID, download.isEnabled, window != nil else { return }
-        guard SpicyLyricsPlaybackBridge.shared.currentDownloadTrackID() == downloadID else {
+        guard selectedTitle != nil || SpicyLyricsPlaybackBridge.shared.currentDownloadTrackID() == downloadID else {
             download.isEnabled = false
             download.accessibilityTraits.insert(.notEnabled)
             downloadTitle.text = "player_download_changed".localized
@@ -81,7 +90,9 @@ final class SpeedPitchMenuView: UIView {
         // The existing manager owns progress, cancellation and error messages.
         // Keep its presenting sheet alive until the user dismisses it.
         download.isEnabled = false
-        if !EeveePixieShowSongDownload() {
+        let submitted = selectedTitle.map { EeveePixieDownloadSelectedSong("spotify:track:" + downloadID, $0) }
+            ?? EeveePixieShowSongDownload()
+        if !submitted {
             downloadTitle.text = "the_native_download_manager_is_not".localized
             downloadTitle.numberOfLines = 2
             download.accessibilityLabel = downloadTitle.text
@@ -205,6 +216,7 @@ final class SpeedPitchMenuView: UIView {
 
     // what the engine has now, onto the controls (not while a finger is on one).
     func refresh() {
+        guard showsPlaybackControls else { return }
         let speedAvailable = SpeedPitch.speedAvailable
         if !speedSlider.isTracking { shownSpeed = SpeedPitch.speed }
         if !pitchSlider.isTracking { shownPitch = SpeedPitch.semitones }
@@ -275,7 +287,11 @@ final class SpeedPitchMenuView: UIView {
         let animations = {
             table.beginUpdates()
             self.frame = frame
-            if self.inFooter { table.tableFooterView = self } else { table.tableHeaderView = self }
+            if self.inFooter { table.tableFooterView = self }
+            else if let host = self.superview as? SongHeader {
+                host.sizeForMenu(self)
+                table.tableHeaderView = host
+            } else { table.tableHeaderView = self }
             self.showValues()
             self.layoutIfNeeded()
             table.endUpdates()

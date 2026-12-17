@@ -1,14 +1,14 @@
 import Orion
 import UIKit
 
-// puts SpeedPitchMenuView into the full-screen player's ⋯ menu. the menu is Spotify's context menu sheet,
-// whose rows come from item factories with no way in, so the row goes into its table's header (or footer).
-// every sheet uses the same controller, so only the menu that comes up just after a tap on the player's ⋯
-// gets it, not the sleep timer or other sheets the player opens.
+// The native context menu is shared by Home, Search, Library and Now Playing.
+// Only the player header enables the additional Speed & pitch controls.
 struct SpeedPitchMenuGroup: HookGroup {}
+struct PlayerMenuHeaderGroup: HookGroup {}
+struct SongPresenterGroup: HookGroup {}
 
 class SpeedPitchPlayerHeaderHook: ClassHook<UIViewController> {
-    typealias Group = SpeedPitchMenuGroup
+    typealias Group = PlayerMenuHeaderGroup
     static let targetName = "_TtC20NowPlaying_ModesImpl18HeaderElementsUnit"
 
     func viewDidLayoutSubviews() {
@@ -38,13 +38,41 @@ class SpeedPitchContextMenuHook: ClassHook<UIViewController> {
     }
 }
 
+class SongMenuPresenterHook: ClassHook<NSObject> {
+    typealias Group = SongPresenterGroup
+    static let targetName = "_TtC37ContextMenu_PlatformLegacyAdapterImpl9Presenter"
+
+    func presentWithSenderView(_ view: UIView?, animated: Bool) {
+        SongMenuSelection.presenting(target, in: view)
+        orig.presentWithSenderView(view, animated: animated)
+    }
+    func presentWithSenderView(_ view: UIView?, animated: Bool, interactionLoggingResult result: AnyObject?) {
+        SongMenuSelection.presenting(target, in: view)
+        orig.presentWithSenderView(view, animated: animated, interactionLoggingResult: result)
+    }
+    func presentWithSenderView(_ view: UIView?, animated: Bool, interactionLoggingResult result: AnyObject?, enableContextualActionsLogging log: Bool) {
+        SongMenuSelection.presenting(target, in: view)
+        orig.presentWithSenderView(view, animated: animated, interactionLoggingResult: result, enableContextualActionsLogging: log)
+    }
+    func presentWithSourceView(_ view: UIView?, sourceRect rect: CGRect, animated: Bool) {
+        SongMenuSelection.presenting(target, in: view)
+        orig.presentWithSourceView(view, sourceRect: rect, animated: animated)
+    }
+    func presentWithSourceView(_ view: UIView?, sourceRect rect: CGRect, animated: Bool, interactionLoggingResult result: AnyObject?) {
+        SongMenuSelection.presenting(target, in: view)
+        orig.presentWithSourceView(view, sourceRect: rect, animated: animated, interactionLoggingResult: result)
+    }
+    func presentWithSourceView(_ view: UIView?, sourceRect rect: CGRect, animated: Bool, interactionLoggingResult result: AnyObject?, enableContextualActionsLogging log: Bool) {
+        SongMenuSelection.presenting(target, in: view)
+        orig.presentWithSourceView(view, sourceRect: rect, animated: animated, interactionLoggingResult: result, enableContextualActionsLogging: log)
+    }
+}
+
 extension SpeedPitchMenu {
     static func activate() {
-        let missing = [SpeedPitchPlayerHeaderHook.targetName, SpeedPitchContextMenuHook.targetName].filter { NSClassFromString($0) == nil }
-        guard missing.isEmpty else {
-            eeveeLog("[EeveeSpotify][SpeedPitch] menu skipped, missing %@", missing.joined(separator: ", "))
-            return
-        }
+        guard NSClassFromString(SpeedPitchContextMenuHook.targetName) != nil else { return }
+        if NSClassFromString(SpeedPitchPlayerHeaderHook.targetName) != nil { PlayerMenuHeaderGroup().activate() }
+        if NSClassFromString(SongMenuPresenterHook.targetName) != nil { SongPresenterGroup().activate() }
         SpeedPitchMenuGroup().activate()
     }
 }

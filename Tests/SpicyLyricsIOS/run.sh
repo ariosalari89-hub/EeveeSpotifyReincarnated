@@ -12,6 +12,9 @@ xcrun swiftc -swift-version 5 -target "$ARCH-apple-ios17.0-simulator" -sdk "$SDK
   -framework UIKit -framework WebKit -ISources/EeveeSpotifyC/include "$QA_DIR/pixie-actions.o" \
   Sources/EeveeSpotify/LiquidGlass/GlassKit.swift \
   Sources/EeveeSpotify/Player/PlayerMenu.swift \
+  Sources/EeveeSpotify/Player/SongMenuSelection.swift \
+  Sources/EeveeSpotify/Player/MiniPlayerTransport.swift \
+  Tests/SpicyLyricsIOS/MiniPlayerChecks.swift \
   Sources/EeveeSpotify/Player/SpeedPitchMenuView.swift \
   Sources/EeveeSpotify/Player/ValuePrompt.swift \
   Tests/SpicyLyricsIOS/PlayerMenuChecks.swift \

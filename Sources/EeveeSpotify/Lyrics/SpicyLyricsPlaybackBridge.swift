@@ -5,6 +5,7 @@ import UIKit
 import EeveeSpotifyC
 
 extension Notification.Name {
+    static let eeveeMiniPlayerChanged = Notification.Name("EeveeSpotify.MiniPlayerChanged")
     static let spicyLyricsPlaybackStateDidChange = Notification.Name(
         "EeveeSpotify.SpicyLyricsPlaybackStateDidChange"
     )
@@ -45,12 +46,25 @@ final class SpicyLyricsPlaybackBridge {
 
     private init() {}
 
+    // The mini player is available before opening lyrics and during local
+    // playback, which has no Spotify lyrics track ID or renderer session.
+    func observeMiniPlayer(_ player: AnyObject) {
+        guard isSupportedPlayer(player) else { return }
+        queue.async {
+            self.observedPlayer = player
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .eeveeMiniPlayerChanged, object: self)
+            }
+        }
+    }
+
     /// Player observers are wake-up signals. The payload is decoded from the
     /// supplied SPTPlayerState immediately and reduced on one serial queue.
     func processStateChange(player: AnyObject, state: AnyObject) {
         let observedAt = uptimeSeconds()
         let canonicalState = stateObject(from: player) ?? state
         guard let observation = decodeState(canonicalState, observedAt: observedAt) else {
+            observeMiniPlayer(player)
             logABIFailureOnce("observer supplied no readable SPTPlayerState")
             return
         }
@@ -286,6 +300,41 @@ final class SpicyLyricsPlaybackBridge {
                 value: false
             )
         }
+    }
+
+    private func transportState(_ state: AnyObject) -> (paused: Bool, previous: Bool, toggle: Bool, next: Bool)? {
+        guard let track = safeRead(state, key: "track") as AnyObject?,
+              let uri = extractURI(from: track),
+              uri.hasPrefix("spotify:track:") || uri.hasPrefix("spotify:local:"),
+              safeBool(track, key: "isAd") != true,
+              let paused = safeBool(state, key: "isPaused") else { return nil }
+        let limits = decodeRestrictions(safeRead(state, key: "restrictions") as AnyObject?)
+        return (paused, !limits.disallowSkippingToPreviousTrack,
+                paused ? !limits.disallowResuming : !limits.disallowPausing,
+                !limits.disallowSkippingToNextTrack)
+    }
+
+    func miniPlayerState() -> (paused: Bool, previous: Bool, toggle: Bool, next: Bool)? {
+        guard let player = authoritativePlayer(), let state = stateObject(from: player) else { return nil }
+        return transportState(state)
+    }
+
+    @discardableResult
+    func performMiniCommand(_ command: String) -> Bool {
+        guard let player = authoritativePlayer(), let state = stateObject(from: player),
+              let live = transportState(state) else { return false }
+        let selector: Selector
+        switch command {
+        case "previous" where live.previous: selector = ABI.previous
+        case "next" where live.next: selector = ABI.next
+        case "togglePlay" where live.toggle: selector = live.paused ? ABI.resume : ABI.pause
+        default: return false
+        }
+        let native = EeveeSpicyPerformControl(command, state)
+        // A rejected action must not be retried through the alternate API.
+        let sent = native < 0 ? invokeObject(player, selector: selector, value: nil) : native == 1
+        if sent { scheduleObservationBurst() }
+        return sent
     }
 
     // Never use the last lyric request to choose the song for a download.

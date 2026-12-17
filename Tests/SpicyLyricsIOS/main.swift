@@ -83,12 +83,21 @@ final class BundleHelper {
 }
 
 extension Notification.Name {
+    static let eeveeMiniPlayerChanged = Notification.Name("SpicyQA.Mini")
     static let spicyLyricsPlaybackStateDidChange = Notification.Name("SpicyQA.State")
 }
 
 final class SpicyLyricsPlaybackBridge {
     static let shared = SpicyLyricsPlaybackBridge()
     var downloadID: String?
+    var miniState: (paused: Bool, previous: Bool, toggle: Bool, next: Bool)?
+    var miniCommands = [String]()
+    func miniPlayerState() -> (paused: Bool, previous: Bool, toggle: Bool, next: Bool)? { miniState }
+    func performMiniCommand(_ command: String) -> Bool {
+        miniCommands.append(command)
+        if command == "togglePlay", let old = miniState { miniState?.paused = !old.paused }
+        return true
+    }
     func currentDownloadTrackID() -> String? { downloadID }
     var generation = 1
     var sequence = 0
@@ -882,6 +891,7 @@ struct QAFailure: Error { let message: String }
         do {
             checkpoint("testing Now Playing menu")
             try testPlayerMenu()
+            try testMiniPlayer()
             #if arch(x86_64) && targetEnvironment(simulator)
             checkpoint("checking Intel simulator WebKit services")
             try await checkSimulatorWebKit()

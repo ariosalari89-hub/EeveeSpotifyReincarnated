@@ -2,6 +2,21 @@ import Orion
 import UIKit
 
 struct NowPlayingBarConnectGroup: HookGroup {}
+struct MiniPlayerTransportGroup: HookGroup {}
+
+class MiniPlayerContentHook: ClassHook<UIViewController> {
+    typealias Group = MiniPlayerTransportGroup
+    static let targetName = "_TtC18NowPlaying_BarImpl35ContentViewControllerImplementation"
+
+    func viewDidAppear(_ animated: Bool) {
+        orig.viewDidAppear(animated)
+        MiniPlayerTransport.install(in: target)
+    }
+    func viewDidLayoutSubviews() {
+        orig.viewDidLayoutSubviews()
+        MiniPlayerTransport.install(in: target)
+    }
+}
 
 class NowPlayingBarConnectHook: ClassHook<UIViewController> {
     typealias Group = NowPlayingBarConnectGroup
@@ -40,6 +55,9 @@ enum NowPlayingBarConnect {
 }
 
 func activateNowPlayingBarConnect() {
+    if UserDefaults.nowPlayingBarOptions.playbackButtons, NSClassFromString(MiniPlayerContentHook.targetName) != nil {
+        MiniPlayerTransportGroup().activate()
+    }
     guard UserDefaults.nowPlayingBarOptions.hideConnect else { return }
     guard NSClassFromString(NowPlayingBarConnectHook.targetName) != nil else {
         eeveeLog("[EeveeSpotify][NowPlayingBar] Skipped hide device: bar class missing")

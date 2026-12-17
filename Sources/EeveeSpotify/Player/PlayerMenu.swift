@@ -102,42 +102,49 @@ enum SpeedPitchMenu {
     private static var songKey: UInt8 = 0
 
     static func install(in menu: UIViewController) {
-        guard let root = menu.viewIfLoaded, root.window != nil, isPlayerMenu(menu),
+        guard let root = menu.viewIfLoaded, root.window != nil,
               let table = root.eeveeFirst(UITableView.self) else { return }
         let width = table.bounds.width
         guard width > 0 else { return }
-        let fontChanged = copyRowFont(from: table)
 
         guard let block = block(of: menu) else {
+            let player = isPlayerMenu(menu)
+            let selection = SongMenuSelection.resolve(menu)
+            var song: SongMenuSelection?
+            switch selection {
+            case .excluded: return
+            case .song(let item): if EeveePixieSelectedSongAvailable() { song = item }
+            case .unknown: break
+            }
+            guard player || song != nil else { return }
+            _ = copyRowFont(from: table)
             let headerFree = (table.tableHeaderView?.bounds.height ?? 0) < 1
-            let footerFree = (table.tableFooterView?.bounds.height ?? 0) < 1
             if !loggedStructure {
                 loggedStructure = true
                 eeveeLog("[EeveeSpotify][SpeedPitch] menu table %@, header %@, footer %@", NSStringFromClass(type(of: table)),
                          table.tableHeaderView.map { NSStringFromClass(type(of: $0)) } ?? "none",
                          table.tableFooterView.map { NSStringFromClass(type(of: $0)) } ?? "none")
             }
-            guard headerFree || footerFree else {
-                eeveeLog("[EeveeSpotify][SpeedPitch] the menu's header and footer are both Spotify's, left out")
-                objc_setAssociatedObject(menu, &decidedKey, false, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-                return
-            }
             let block = SpeedPitchMenuView(frame: .zero)
-            if let id = objc_getAssociatedObject(menu, &songKey) as? String {
+            block.showsPlaybackControls = player
+            if let song {
+                block.addSongDownload(for: song.id, selectedTitle: song.title)
+            } else if case .unknown = selection, let id = objc_getAssociatedObject(menu, &songKey) as? String {
                 block.addSongDownload(for: id)
             }
             block.frame = CGRect(x: 0, y: 0, width: width, height: block.menuHeight)
             block.table = table
-            block.inFooter = !headerFree
+            block.inFooter = player && !headerFree && (table.tableFooterView?.bounds.height ?? 0) < 1
             objc_setAssociatedObject(menu, &blockKey, block, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             place(block, in: table)
             return
         }
 
         // put it back when Spotify replaced the view, or at the table's new width.
+        let fontChanged = copyRowFont(from: table)
         let placed = block.inFooter ? table.tableFooterView : table.tableHeaderView
         if fontChanged { block.fontChanged() }
-        if placed !== block || abs(block.frame.width - width) > 0.5 || fontChanged {
+        if placed !== block && placed !== block.superview || abs(block.frame.width - width) > 0.5 || fontChanged {
             block.frame = CGRect(x: 0, y: block.frame.minY, width: width, height: block.menuHeight)
             place(block, in: table)
         }
@@ -157,7 +164,35 @@ enum SpeedPitchMenu {
     }
 
     private static func place(_ block: SpeedPitchMenuView, in table: UITableView) {
-        if block.inFooter { table.tableFooterView = block } else { table.tableHeaderView = block }
+        block.table = table
+        if block.inFooter {
+            table.tableFooterView = block
+        } else if let original = table.tableHeaderView, original !== block, original.bounds.height >= 1 {
+            // Keep Spotify's track header attached above Download, even when
+            // its footer is already occupied. Reuse our host on relayout.
+            let host: SongHeader
+            if let existing = original as? SongHeader {
+                host = existing
+            } else {
+                table.tableHeaderView = nil
+                host = SongHeader(frame: original.frame)
+                host.addSubview(original)
+                host.addSubview(block)
+            }
+            host.sizeForMenu(block)
+            table.tableHeaderView = host
+        } else {
+            table.tableHeaderView = block
+        }
         table.invalidateIntrinsicContentSize()
+    }
+}
+
+final class SongHeader: UIView {
+    func sizeForMenu(_ block: SpeedPitchMenuView) {
+        guard let original = subviews.first, original !== block else { return }
+        original.frame = CGRect(origin: .zero, size: CGSize(width: block.bounds.width, height: original.bounds.height))
+        block.frame.origin = CGPoint(x: 0, y: original.bounds.maxY)
+        frame.size = CGSize(width: block.bounds.width, height: block.frame.maxY)
     }
 }

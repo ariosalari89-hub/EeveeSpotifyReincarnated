@@ -32,7 +32,14 @@ final class SponsorBlockSkipper {
     @objc dynamic var shufflingContext = false
 }
 
+@objc final class MetadataRestrictions: NSObject {
+    @objc dynamic var disallowSkippingToNextTrack = false
+    @objc dynamic var disallowSkippingToPreviousTrack = false
+    @objc dynamic var disallowPausing = false
+    @objc dynamic var disallowResuming = false
+}
 @objc final class MetadataState: NSObject {
+    @objc dynamic var restrictions = MetadataRestrictions()
     @objc dynamic var track: MetadataTrack
     @objc dynamic var position: Double = 62
     @objc dynamic var duration: Double = 221
@@ -58,7 +65,12 @@ final class SponsorBlockSkipper {
 final class MetadataPlaybackActions: NSObject {
     @objc dynamic var smartShuffleHandler = MetadataSmartShuffle()
     @objc dynamic func model() -> NSObject { self }
-    @objc dynamic func playPause() { fatalError("Read-only bridge check issued playback") }
+    var commands = [String]()
+    @objc dynamic var isPaused = false
+    @objc dynamic var isSkippingToNextTrackAllowed = true
+    @objc dynamic func playPause() { commands.append("togglePlay") }
+    @objc dynamic func skipToPrevious() { commands.append("previous") }
+    @objc dynamic func skipToNext() { commands.append("next") }
     @objc dynamic func toggleRepeat() { fatalError("Read-only bridge check issued repeat") }
 }
 
@@ -146,3 +158,21 @@ for kind in ["episode", "local", "ad", "show", "album"] {
     guard bridge.currentDownloadTrackID() == nil else { exit(1) }
 }
 print("PASS download identity reads the live player and excludes local songs, ads, podcasts and albums")
+guard actions.commands.isEmpty, bridge.miniPlayerState() == nil else { exit(1) }
+emptyNext.URI = NSURL(string: "spotify:local:Artist:Album:Song:120")!
+observer.didChangeState(player.state)
+guard bridge.miniPlayerState()?.paused == false,
+      bridge.performMiniCommand("previous"), bridge.performMiniCommand("togglePlay") else { exit(1) }
+player.state.isPaused = true
+actions.isPaused = true
+guard bridge.miniPlayerState()?.paused == true, bridge.performMiniCommand("togglePlay") else { exit(1) }
+emptyNext.URI = NSURL(string: "spotify:track:" + playableID)!
+guard bridge.performMiniCommand("next") else { exit(1) }
+player.state.restrictions.disallowSkippingToPreviousTrack = true
+player.state.restrictions.disallowResuming = true
+actions.isSkippingToNextTrackAllowed = false
+guard bridge.miniPlayerState()?.previous == false, bridge.miniPlayerState()?.toggle == false,
+      !bridge.performMiniCommand("previous"), !bridge.performMiniCommand("togglePlay"),
+      !bridge.performMiniCommand("next"), !bridge.performMiniCommand("unknown"),
+      actions.commands == ["previous", "togglePlay", "togglePlay", "next"] else { exit(1) }
+print("PASS mini player sends previous, pause, resume and next once for local and streamed songs, honors player and action restrictions")

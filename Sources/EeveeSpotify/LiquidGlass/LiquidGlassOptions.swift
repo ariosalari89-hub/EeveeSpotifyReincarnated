@@ -72,6 +72,11 @@ struct NowPlayingBarOptions: Codable, Equatable {
     var albumTint = true
     var roundArtwork = false
     var hideConnect = false
+    private var customTransport: Bool?
+    var playbackButtons: Bool {
+        get { customTransport ?? true }
+        set { customTransport = newValue ? nil : false }
+    }
 }
 
 struct PlayerOptions: Codable, Equatable {
