@@ -54,7 +54,7 @@ env:
 jobs:
   pixie_selected_song:
     if: ${{ inputs.qa_only && inputs.qa_scope == 'pixie_selected_song' }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac_host }}
     env:
       PIXIE_TARGET: targets/spotify-9.2.2.json
     steps:
@@ -332,6 +332,8 @@ jobs:
             ${{ runner.temp }}/qa-card-plain.png
             ${{ runner.temp }}/qa-card-glass.png
             ${{ runner.temp }}/qa-player-menu.png
+            ${{ runner.temp }}/qa-track-menu.png
+            ${{ runner.temp }}/qa-mini-player.png
             ${{ runner.temp }}/qa-availability.png
             ${{ runner.temp }}/qa-availability-screen.png
             ${{ runner.temp }}/qa-caption-after-skip.png

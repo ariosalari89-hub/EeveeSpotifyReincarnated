@@ -178,7 +178,8 @@ def run_fixture(test: Fixture, build: Path, sanitize: bool):
         binary.parent.mkdir()
 
     paths = fixture_sources(test)
-    command = ["xcrun", "clang", "-arch", "arm64", "-fobjc-arc", "-std=gnu11", "-O1", "-g", "-DSAP_TESTING", "-DSAP_VAULT_TESTING=1"]
+    host_arch = platform.machine() if test.name == "track_download" else "arm64"
+    command = ["xcrun", "clang", "-arch", host_arch, "-fobjc-arc", "-std=gnu11", "-O1", "-g", "-DSAP_TESTING", "-DSAP_VAULT_TESTING=1"]
     if test.name == "page_contract":
         # Run the actual page implementation without loading UIKit on macOS.
         # The real controller declarations determine their superclass here;
@@ -274,7 +275,8 @@ def main():
     for name, suite, test in jobs:
         started = time.monotonic()
         result = {"name": name, "suite": suite}
-        if unsupported:
+        intel_transport = name == "track_download" and platform.system() == "Darwin" and platform.machine() == "x86_64"
+        if unsupported and not intel_transport:
             result.update(status="SKIP", reason="Native host fixtures require Apple Silicon macOS and Xcode")
         else:
             try:
