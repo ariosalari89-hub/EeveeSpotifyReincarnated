@@ -85,22 +85,63 @@ let pending = URLRequest(url: URL(string: "https://waiting.example/lyrics")!)
 _ = gate.reserve(host: "waiting.example", now: ProcessInfo.processInfo.systemUptime)
 let group = DispatchGroup(), lock = NSLock()
 var starts: [TimeInterval] = []
+let reserved = DispatchSemaphore(value: 0)
+let releaseReservations = DispatchSemaphore(value: 0)
 for _ in 0..<2 {
     group.enter()
     DispatchQueue.global().async {
-        try! gate.wait(for: pending, isCancelled: { false })
+        // First cancellation check is after reservation and outside the
+        // condition lock. Wait for both workers before injecting a 429.
+        var first = true
+        try! gate.wait(for: pending, isCancelled: {
+            if first {
+                first = false
+                reserved.signal()
+                releaseReservations.wait()
+            }
+            return false
+        })
         lock.lock(); starts.append(ProcessInfo.processInfo.systemUptime); lock.unlock()
         group.leave()
     }
 }
-Thread.sleep(forTimeInterval: 0.08)
+for _ in 0..<2 { check(reserved.wait(timeout: .now()+5) == .success, "worker did not reserve a slot") }
 let blockedAt = ProcessInfo.processInfo.systemUptime
 do {
     try gate.check(HTTPURLResponse(url: pending.url!, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After":"1"]), request: pending)
 } catch is LyricsRequestLimitError {}
+releaseReservations.signal()
+releaseReservations.signal()
 check(group.wait(timeout: .now()+5) == .success, "cooldown never resumed")
 starts.sort()
 check(starts[0] >= blockedAt+0.9 && starts[1]-starts[0] >= 0.4, "waiters burst together after a 429")
+print("PASS staggered background lyrics after 429: \(starts[0]-blockedAt)s cooldown and \(starts[1]-starts[0])s spacing")
+
+// Both time slots are already overdue when foreground playback lets go.
+let heldGate = LyricsRequestGate()
+heldGate.playbackStarted()
+let heldReady = DispatchSemaphore(value: 0)
+var released: [TimeInterval] = []
+for _ in 0..<2 {
+    group.enter()
+    DispatchQueue.global().async {
+        var first = true
+        try! heldGate.wait(for: pending, isCancelled: {
+            if first { first = false; heldReady.signal() }
+            return false
+        })
+        lock.lock(); released.append(ProcessInfo.processInfo.systemUptime); lock.unlock()
+        group.leave()
+    }
+}
+for _ in 0..<2 { check(heldReady.wait(timeout: .now()+5) == .success, "playback-held worker never started") }
+Thread.sleep(forTimeInterval: heldGate.minimumInterval + 0.1)
+let ended = ProcessInfo.processInfo.systemUptime
+heldGate.playbackFinished(nil, request: pending)
+check(group.wait(timeout: .now()+5) == .success, "foreground hold never released queued downloads")
+released.sort()
+check(released[0] >= ended && released[1]-released[0] >= 0.4, "overdue downloads burst together after playback")
+print("PASS overdue lyrics requests remain spaced after playback: \(released[1]-released[0])s")
 // Nothing polls for cancellation: wake() stops a paced wait and an HTTP request in flight.
 let wakeGate = LyricsRequestGate()
 let wakeLock = NSLock()

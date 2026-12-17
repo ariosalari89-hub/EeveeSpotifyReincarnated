@@ -15,6 +15,7 @@ final class LyricsRequestGate {
     static let shared = LyricsRequestGate()
     private let condition = NSCondition()
     private var next: [String: TimeInterval] = [:]
+    private var nextAdmission: [String: TimeInterval] = [:]
     private var blockedUntil: [String: TimeInterval] = [:]
     private var playbackRequests = 0
     private var playbackHoldUntil: TimeInterval = 0
@@ -81,8 +82,14 @@ final class LyricsRequestGate {
                 slot = max(blocked, next[key, default: 0])
                 next[key] = slot + minimumInterval
             }
-            // Read every pass: the hold ends as soon as playback's request does.
-            return max(slot, playbackHoldUntil) - Self.uptime
+            // A foreground hold or a suspended process can outlive several
+            // reserved slots. Recheck the last actual admission under the
+            // condition lock so overdue workers cannot leave together.
+            let now = Self.uptime
+            let due = max(slot, playbackHoldUntil, nextAdmission[key, default: 0])
+            if due > now { return due - now }
+            nextAdmission[key] = now + minimumInterval
+            return 0
         }
     }
     /// A download's pause (a retry's backoff) that ends early when it is no longer wanted.
