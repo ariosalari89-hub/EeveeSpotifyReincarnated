@@ -364,12 +364,17 @@ void SAPInstallTrackDownloader(void) {
 }
 void SAPDownloadCurrentTrack(void (^message)(NSString *)) {
     SAPInstallTrackDownloader();
+    id state = SAPTransportObject(SAPTransportPlayer(), @"state"), track = SAPTransportObject(state, @"track"), uri = SAPTransportObject(track, @"URI");
+    NSString *urlString = [uri isKindOfClass:NSURL.class] ? [uri absoluteString] : [uri isKindOfClass:NSString.class] ? uri : nil;
+    SAPDownloadSelectedTrack(urlString, SAPTransportObject(track, @"trackTitle"), message);
+}
+void SAPDownloadSelectedTrack(NSString *selectedURI, NSString *selectedTitle, void (^message)(NSString *)) {
+    SAPInstallTrackDownloader();
     SAPTraceID trace=SAPTraceCurrentOperation();if(!trace&&SAPTraceIsActive())trace=SAPTraceBegin(@"download_current_track",@"pixie_api",@{});
     if(SAPDiagnosticsEnabled())SAPJournalRefresh(@"download button");
     if (atomic_load(&active)) { if (message) message(SAPTrackDownloadSummary()); return; }
-    id state = SAPTransportObject(SAPTransportPlayer(), @"state"), track = SAPTransportObject(state, @"track"), uri = SAPTransportObject(track, @"URI");
-    NSString *urlString = [uri isKindOfClass:NSURL.class] ? [uri absoluteString] : [uri isKindOfClass:NSString.class] ? uri : nil;
-    NSString *trackTitle = SAPTransportObject(track, @"trackTitle");
+    NSString *urlString = [selectedURI isKindOfClass:NSString.class] ? [selectedURI copy] : nil;
+    NSString *trackTitle = [selectedTitle isKindOfClass:NSString.class] ? [selectedTitle copy] : nil;
     NSString *identifier = [urlString hasPrefix:@"spotify:track:"] ? [urlString substringFromIndex:14] : nil;
     NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"].invertedSet;
     if (identifier.length != 22 || [identifier rangeOfCharacterFromSet:invalid].location != NSNotFound) {

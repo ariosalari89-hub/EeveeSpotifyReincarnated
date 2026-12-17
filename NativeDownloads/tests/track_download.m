@@ -275,6 +275,18 @@ int main(void) { @autoreleasepool {
     NSDate *until = [NSDate dateWithTimeIntervalSinceNow:0.04];
     while (until.timeIntervalSinceNow > 0) [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:until];
     assert(t.queries == queries); // No polling after completion.
+    reset(t, 0);
+    unsigned beforeSelection = t.requests;
+    last = nil;
+    SAPDownloadSelectedTrack(@"spotify:album:2222222222222222222222", @"Invalid", callback);
+    assert(last.length && !SAPTrackDownloadActive() && t.requests == beforeSelection);
+    SAPDownloadSelectedTrack(trackURI, @"Selected song", callback);
+    waitFor(^BOOL{ return t.requests > beforeSelection; });
+    waitFor(^BOOL{ return !SAPTrackDownloadActive(); });
+    assert(t.requests == beforeSelection + 1 && state.track == next);
+    assert([SAPTrackDownloadReport()[@"track_uri"] isEqual:trackURI]);
+    assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"]);
+    puts("PASS: song sheet downloads its selected URI while the other track keeps playing");
     state.track = track;
     [bad callSingle:@"" method:@"warmup" payload:NSData.data onResponse:nil]; // Unrelated calls must not replace proven channel.
     for (unsigned scenario = 1; scenario <= 11; scenario++) {

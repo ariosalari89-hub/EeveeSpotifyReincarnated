@@ -111,7 +111,7 @@ static void SAPDownloadMessage(NSString *message) {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     UIAlertController *current = SAPDownloadAlert;
     if (current && !current.isBeingDismissed) { current.message = message; return; }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SAPLocalized(@"download_current_track") message:message ? SAPLocalized(message) : nil preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:SAPLocalized(@"player_download_song") message:message ? SAPLocalized(message) : nil preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:SAPLocalized(@"ok") style:UIAlertActionStyleCancel handler:^(UIAlertAction *action){[NSNotificationCenter.defaultCenter postNotificationName:@"SAPDownloadSettingsChanged" object:nil];}]];
     SAPDownloadAlert = alert;
     SAPPresent(alert);
@@ -193,13 +193,21 @@ static void SAPShare(NSURL *url) {
     SAPTraceWithOperation(operation,^{[self performObserved:action];});
     SAP_TRACE("ui","action_handler_returned",operation,@{@"action_number":@(action),@"asynchronous_completion_proven":@NO});
 }
-+ (void)performObserved:(SAPSettingsAction)action {
++ (void)downloadSongWithURI:(NSString *)uri title:(NSString *)title {
+    if (![self readyForAction:SAPSettingsDownload]) return;
+    SAPDownloadSelectedTrack(uri, title, ^(NSString *text){SAPDownloadMessage(text);});
+}
++ (BOOL)readyForAction:(SAPSettingsAction)action {
 #if SAP_JAILBREAK
     NSDictionary *startup=SAPJailbreakSupportReport();
     if((action==SAPSettingsDownload||action==SAPSettingsDownloadAlbum)&&![startup[@"native_patches_ready"]boolValue]) {
-        SAPMessage([NSString stringWithFormat:SAPLocalized(@"pixie_downloads_could_not_initialize_this"),startup[@"reason"],startup[@"detected_spotify_version"]]);return;
+        SAPMessage([NSString stringWithFormat:SAPLocalized(@"pixie_downloads_could_not_initialize_this"),startup[@"reason"],startup[@"detected_spotify_version"]]);return NO;
     }
 #endif
+    return YES;
+}
++ (void)performObserved:(SAPSettingsAction)action {
+    if (![self readyForAction:action]) return;
     switch(action) {
         case SAPSettingsExportTrackAudio:
         case SAPSettingsExportAlbumAudio: {

@@ -191,6 +191,12 @@ struct QAFailure: Error { let message: String }
         guard try NativeScrollFeedFixture.cards(in: originalFeed).map(\.kind) == [3, 4] else {
             throw QAFailure(message: "external feed fixture must start with Explore/Credits and no Lyrics card")
         }
+        let lateFeed = Data([10,12]) + originalFeed.subdata(in: 2..<10) + Data([10,2,42,0]) + originalFeed.suffix(8)
+        let ordered = SpicyLyricsNativePreview.restoringMissingCard(in: lateFeed, for: feedURL, enabled: true) ?? lateFeed
+        guard try NativeScrollFeedFixture.cards(in: ordered).map(\.kind) == [5, 3, 4] else {
+            throw QAFailure(message: "existing lyrics must appear before the other Now Playing cards")
+        }
+        checks.append("existing late lyrics moved ahead of both original cards")
         let deliveredFeed = SpicyLyricsNativePreview.restoringMissingCard(
             in: originalFeed, for: feedURL, enabled: QALyricsPreference.enabled
         ) ?? originalFeed

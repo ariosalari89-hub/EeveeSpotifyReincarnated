@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 void SAPInstallTrackDownloader(void);
 void SAPDownloadCurrentTrack(void (^message)(NSString *));
+void SAPDownloadSelectedTrack(NSString *uri, NSString *title, void (^message)(NSString *));
 void SAPDownloadCurrentAlbum(void (^message)(NSString *));
 void SAPCancelTrackDownload(void);
 void SAPVerifyCurrentTrack(void (^message)(NSString *));

@@ -28,6 +28,17 @@ let existing = Data([0x0a, 42, 0x0a, 40, 0x2a, 38, 0x0a, 36]) + Data(("spotify:t
 check("a server-owned Lyrics card is never replaced or duplicated", patch(existing) == nil)
 let relinked = Data([0x0a, 42, 0x0a, 40, 0x2a, 38, 0x0a, 36]) + Data("spotify:track:1234567890123456789012".utf8)
 check("a relinked server-owned Lyrics card is preserved", patch(relinked) == nil)
+let preceding = original.subdata(in: 2..<10)
+let lateLyrics = Data([0x0a, 50]) + preceding + relinked.dropFirst(2) + original.suffix(8)
+let promoted = Data([0x0a, 50]) + relinked.dropFirst(2) + preceding + original.suffix(8)
+check("late server lyrics move intact ahead of all other cards", patch(lateLyrics) == promoted)
+check("order is stable on a second pass", patch(promoted) == nil)
+check("disabled custom lyrics preserve server order", patch(lateLyrics, enabled: false) == nil)
+let middle = Data([0x0a, 50]) + preceding.prefix(4) + relinked.dropFirst(2) + preceding.suffix(4)
+check("middle card moves without reordering other cards", patch(middle) == promoted.dropLast(8))
+let repeated = Data([0x0a, 92]) + preceding + relinked.dropFirst(2) + existing.dropFirst(2)
+check("ambiguous duplicate sections are left alone", patch(repeated) == nil)
+check("malformed server lyrics are left alone", patch(Data([0x0a,12]) + preceding + Data([10,2,40,0])) == nil)
 check("an existing empty Lyrics message is still Spotify-owned", patch(Data([0x0a, 4, 0x0a, 2, 0x2a, 0])) == nil)
 
 for path in [

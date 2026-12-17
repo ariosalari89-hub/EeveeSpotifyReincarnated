@@ -1,7 +1,7 @@
 import Foundation
 
 /// Spotify's server feed can omit Lyrics even when the chosen provider has it.
-/// Restore only that native section: Spotify still creates/owns the card and
+/// Keep it first under the controls. Spotify still creates/owns the card and
 /// header, and the existing embedded renderer fills its ordinary content slot.
 /// A nil result means the original response must be preserved byte-for-byte.
 enum SpicyLyricsNativePreview {
@@ -22,12 +22,27 @@ enum SpicyLyricsNativePreview {
         guard structures.count == 1, let structure = structures.first, structure.wire == 2 else { return nil }
         let originalStructure = data.subdata(in: structure.value)
         guard let entries = fields(in: originalStructure) else { return nil }
-        for entry in entries where entry.number == 1 {
+        let sections = entries.filter { $0.number == 1 }
+        var existing: Field?
+        for entry in sections {
             guard entry.wire == 2,
                   let section = fields(in: originalStructure.subdata(in: entry.value)) else { return nil }
-            // Never duplicate or replace a server-owned Lyrics section, even
-            // when its entity is relinked or its display policy differs.
-            if section.contains(where: { $0.number == 5 }) { return nil }
+            let matches = section.filter { $0.number == 5 }
+            if !matches.isEmpty {
+                guard existing == nil, matches.count == 1, matches.first?.wire == 2 else { return nil }
+                existing = entry
+            }
+        }
+        if let existing = existing, let first = sections.first {
+            guard existing.whole != first.whole else { return nil }
+            // Move the serialized section verbatim, including any relinked URI,
+            // section ID, display policy and unknown fields. Lengths stay valid.
+            let start = structure.value.lowerBound
+            let range = (start + existing.whole.lowerBound)..<(start + existing.whole.upperBound)
+            var reordered = data
+            reordered.removeSubrange(range)
+            reordered.insert(contentsOf: data[range], at: start + first.whole.lowerBound)
+            return reordered
         }
         let lyrics = messageField(1, Data(("spotify:track:" + trackID).utf8))
         let sectionInfo = messageField(1, Data(("eevee-spicy-lyrics:" + trackID).utf8))

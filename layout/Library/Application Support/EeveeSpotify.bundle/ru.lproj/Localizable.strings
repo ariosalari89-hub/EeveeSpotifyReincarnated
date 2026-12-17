@@ -651,6 +651,7 @@ manage_downloads_subtitle = "Офлайн-загрузки Pixie";
 "download" = "Скачать";
 "download_compatibility" = "Совместимость загрузок";
 "download_current_track" = "Скачать текущий трек";
+"player_download_song" = "Скачать песню";
 "download_current_track_s_album" = "Скачать альбом текущего трека";
 "download_diagnostics_are_enabled" = "Диагностика загрузок включена.";
 "download_in_progress" = "Идёт скачивание";

@@ -31,6 +31,7 @@ on:
           - local_audio
           - local_audio_core
           - lyrics_service
+          - pixie_selected_song
       ipa_url:
         description: "URL to a decrypted Spotify IPA (optional — IPA build is skipped if empty)"
         default: ""
@@ -51,6 +52,45 @@ env:
   SWIFTPROTOBUF_VERSION: "1.29.0"
 
 jobs:
+  pixie_selected_song:
+    if: ${{ inputs.qa_only && inputs.qa_scope == 'pixie_selected_song' }}
+    runs-on: macos-latest
+    env:
+      PIXIE_TARGET: targets/spotify-9.2.2.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '26.3.0'
+      - name: Validate companion profile and translations
+        run: |
+          python3 NativeDownloads/tools/port/regenerate_headers.py
+          python3 NativeDownloads/tools/validate_eevee_9192.py
+      - name: Test selected and current song downloads against simulated responses
+        run: |
+          python3 NativeDownloads/tools/test.py --fixture track_download --build-dir "$RUNNER_TEMP/song-tests" || {
+            tail -65 "$RUNNER_TEMP/song-tests/track_download/output.log"
+            exit 1
+          }
+      - name: Build and verify the arm64 companion
+        run: |
+          PYTHONPATH=NativeDownloads/tools python3 - <<'PY'
+          from pathlib import Path
+          import os
+          from companion_build import build_companion
+          root = Path(os.environ['RUNNER_TEMP'])
+          build_companion(root / 'SpotifyAudioProbe.dylib', root)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Selected-song-manager
+          path: |
+            ${{ runner.temp }}/SpotifyAudioProbe.dylib
+            ${{ runner.temp }}/song-tests/results.json
+            ${{ runner.temp }}/song-tests/track_download/output.log
   lyrics_service:
     if: ${{ inputs.qa_scope == 'lyrics_service' }}
     runs-on: macos-latest
@@ -79,7 +119,7 @@ jobs:
             ${{ runner.temp }}/spicy-service-result.txt
             ${{ runner.temp }}/eevee-cache-result.txt
   build:
-    if: ${{ inputs.qa_scope != 'lyrics_service' }}
+    if: ${{ inputs.qa_scope != 'lyrics_service' && !(inputs.qa_only && inputs.qa_scope == 'pixie_selected_song') }}
     runs-on: ${{ inputs.mac_host == 'macos-26-intel' && 'macos-26-intel' || inputs.mac_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
     steps:
       - name: Checkout
