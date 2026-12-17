@@ -56,7 +56,7 @@ extension String {
 }
 
 extension QARunner {
-    func testPlayerMenu() throws {
+    func testPlayerMenu() async throws {
         let header = UIViewController()
         header.view.frame = source.view.bounds
         source.view.addSubview(header.view)
@@ -114,10 +114,21 @@ extension QARunner {
         button.sendActions(for: .touchUpInside)
         guard QAMenuActions.calls == [0] else { throw QAFailure(message: "download must forward one settings action") }
         menu.view.removeFromSuperview()
+        // Simulate a stalled first presentation beyond the menu discovery
+        // timeout. Its delayed up event must not arm the next sheet.
+        try await Task.sleep(nanoseconds: 3_100_000_000)
         more.sendActions(for: .primaryActionTriggered)
         let (nested, _) = present()
         guard SpeedPitchMenu.block(of: nested) == nil else { throw QAFailure(message: "same tap leaked into nested menu") }
         nested.view.removeFromSuperview()
+
+        more.sendActions(for: .primaryActionTriggered)
+        let (keyboard, _) = present()
+        guard let accessible = SpeedPitchMenu.block(of: keyboard), download(accessible) != nil else {
+            throw QAFailure(message: "standalone activation after a paired touch was dropped")
+        }
+        keyboard.view.removeFromSuperview()
+        checks.append("Delayed touch-up cannot reopen player controls in the next sheet. A subsequent keyboard action still opens them.")
 
         more.sendActions(for: .touchDown)
         let (stale, other) = present(hasHeader: true)

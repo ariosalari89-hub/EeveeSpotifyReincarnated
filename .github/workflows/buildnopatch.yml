@@ -54,7 +54,7 @@ env:
 jobs:
   pixie_selected_song:
     if: ${{ inputs.qa_only && inputs.qa_scope == 'pixie_selected_song' }}
-    runs-on: ${{ inputs.mac_host }}
+    runs-on: ${{ inputs.mac_host == 'macos-15' && 'macos-15' || 'macos-latest' }}
     env:
       PIXIE_TARGET: targets/spotify-9.2.2.json
     steps:
@@ -161,8 +161,7 @@ jobs:
       - name: Install build tools
         if: ${{ !inputs.qa_only }}
         run: |
-          if [[ "$(uname -m)" == x86_64 && -z "$IPA_URL" ]]; then
-            # Intel Homebrew no longer ships bottles for all these tools.
+          if [[ -z "$IPA_URL" ]]; then
             # For a .deb-only build Theos ships dm.pl and Xcode provides
             # both GNU make and ad hoc codesign. No IPA injector is needed.
             xcrun --find codesign
@@ -265,7 +264,7 @@ jobs:
           IPA_URL: ${{ inputs.ipa_url }}
         run: |
           xcodebuild -downloadComponent MetalToolchain
-          if [[ "$(uname -m)" == x86_64 && -z "$IPA_URL" ]]; then
+          if [[ -z "$IPA_URL" ]]; then
             THEOS_PACKAGE_SCHEME=rootless make -j3 package FINALPACKAGE=1 \
               TARGET_CODESIGN=codesign TARGET_CODESIGN_FLAGS="--force --sign - --timestamp=none" \
               THEOS_PLATFORM_DEB_COMPRESSION_TYPE=gzip

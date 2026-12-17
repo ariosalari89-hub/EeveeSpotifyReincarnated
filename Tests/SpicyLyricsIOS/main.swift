@@ -890,7 +890,7 @@ struct QAFailure: Error { let message: String }
     func run() async {
         do {
             checkpoint("testing Now Playing menu")
-            try testPlayerMenu()
+            try await testPlayerMenu()
             try testMiniPlayer()
             #if arch(x86_64) && targetEnvironment(simulator)
             checkpoint("checking Intel simulator WebKit services")

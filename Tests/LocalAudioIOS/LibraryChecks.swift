@@ -20,10 +20,20 @@ extension QAAppDelegate {
         let path = list.indexPath(for: row)!
         list.delegate?.tableView?(list, didSelectRowAt: path)
         try await waitUntil("selecting an imported file must open its native actions") {
-            guard let actions = fileAlert(in: navigation) else { return false }
-            return actions.viewIfLoaded?.window != nil && !actions.isBeingPresented
+            fileAlert(in: navigation)?.viewIfLoaded?.window != nil
         }
         let actions = fileAlert(in: navigation)!
+        // A cold simulator may defer the first popover's animation. Observe
+        // UIKit's completion before capturing the sheet or trying dismissal.
+        if actions.isBeingPresented, let coordinator = actions.transitionCoordinator {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                let registered = coordinator.animate(alongsideTransition: nil) { _ in done.resume() }
+                if !registered { done.resume() }
+            }
+        }
+        try await waitUntil("the file actions must finish presenting and stay visible") {
+            actions.viewIfLoaded?.window != nil && !actions.isBeingPresented && fileAlert(in: navigation) === actions
+        }
         try expect(actions.title == "Picked song.wav" && actions.actions.map(\.title) == ["Rename file", "Remove file", "Cancel"],
                    "file actions must identify the exact imported filename and offer rename, remove and cancel")
         try await capture("file-actions")

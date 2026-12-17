@@ -14,15 +14,25 @@ enum SpeedPitchMenu {
     private static var loggedStructure = false
 
     private final class TapWatcher: NSObject {
-        private var lastTouch: CFTimeInterval = -.infinity
+        private weak var touchSender: UIControl?
+        private var consumed = false
+
+        func consumeTouch() {
+            if touchSender != nil { consumed = true }
+        }
+
         @objc func primary(_ sender: UIControl) {
-            // A touch can present (and consume) the menu before touch-up.
-            // A keyboard or accessibility activation can arrive on its own.
-            guard CACurrentMediaTime() - lastTouch >= SpeedPitchMenu.menuAfterTap else { return }
+            // Pair down and activation by control. Rendering the sheet may
+            // take longer than our menu discovery timeout on a slow device.
+            if touchSender === sender {
+                touchSender = nil
+                if consumed { return }
+            }
             tapped(sender)
         }
         @objc func touch(_ sender: UIControl) {
-            lastTouch = CACurrentMediaTime()
+            touchSender = sender
+            consumed = false
             tapped(sender)
         }
         @objc func tapped(_ sender: AnyObject) {
@@ -33,6 +43,8 @@ enum SpeedPitchMenu {
             SpeedPitchMenu.moreTappedAt = CACurrentMediaTime()
         }
         @objc func cancelled() {
+            touchSender = nil
+            consumed = false
             SpeedPitchMenu.moreTappedAt = 0
             SpeedPitchMenu.tappedTrack = nil
             SpeedPitchMenu.tappedWindow = nil
@@ -88,6 +100,7 @@ enum SpeedPitchMenu {
         let ours = tappedWindow != nil && moreTappedAt > 0 && CACurrentMediaTime() - moreTappedAt < menuAfterTap
             && tappedWindow?.windowScene === menu.viewIfLoaded?.window?.windowScene
         if ours {
+            watcher.consumeTouch()
             moreTappedAt = 0
             tappedWindow = nil
             if let tappedTrack, EeveePixieSongActionAvailable() {
@@ -144,7 +157,8 @@ enum SpeedPitchMenu {
         let fontChanged = copyRowFont(from: table)
         let placed = block.inFooter ? table.tableFooterView : table.tableHeaderView
         if fontChanged { block.fontChanged() }
-        if placed !== block && placed !== block.superview || abs(block.frame.width - width) > 0.5 || fontChanged {
+        let attached = placed === block || (placed is SongHeader && placed === block.superview)
+        if !attached || abs(block.frame.width - width) > 0.5 || fontChanged {
             block.frame = CGRect(x: 0, y: block.frame.minY, width: width, height: block.menuHeight)
             place(block, in: table)
         }
