@@ -1,4 +1,77 @@
 import UIKit
+import CoreText
+
+/// Match the compact player's 24pt Spotify artwork inside its 44pt touch
+/// targets. Using the font's own em square preserves the play triangle's
+/// optical offset and the space between the pause bars.
+private enum MiniPlayerIcon: String, CaseIterable {
+    case previous = "skip-back24"
+    case play = "play24"
+    case pause = "pause24"
+    case next = "skip-forward24"
+
+    private static let size = CGSize(width: 24, height: 24)
+    private static let images: [MiniPlayerIcon: UIImage] = {
+        // The font is shipped by SpotifyShared. Read it directly without
+        // registering or substituting a font elsewhere in the application.
+        let url = Bundle.main.bundleURL.appendingPathComponent("Frameworks/SpotifyShared.framework/Fonts.bundle/spoticon.ttf")
+        let font = CGDataProvider(url: url as CFURL).flatMap { CGFont($0) }
+            .map { CTFontCreateWithGraphicsFont($0, size.height, nil, nil) }
+        let renderer = UIGraphicsImageRenderer(size: size)
+        var result = [MiniPlayerIcon: UIImage]()
+        for icon in allCases {
+            let path = font.flatMap { icon.spotifyPath($0) } ?? icon.fallbackPath
+            result[icon] = renderer.image { output in
+                output.cgContext.setFillColor(UIColor.white.cgColor)
+                output.cgContext.addPath(path)
+                output.cgContext.fillPath()
+            }.withRenderingMode(.alwaysTemplate)
+        }
+        return result
+    }()
+
+    var image: UIImage? { Self.images[self] }
+
+    private func spotifyPath(_ font: CTFont) -> CGPath? {
+        let glyph = CTFontGetGlyphWithName(font, rawValue as CFString)
+        guard glyph != 0, let path = CTFontCreatePathForGlyph(font, glyph, nil) else { return nil }
+        let box = path.boundingBoxOfPath
+        guard (13...17).contains(box.width), (16...19).contains(box.height),
+              abs(box.midY - 12) < 1, abs(box.midX - 12) < 2 else { return nil }
+        var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: Self.size.height)
+        return path.copy(using: &flip)
+    }
+
+    // The standalone simulator and hosts without SpotifyShared use the same
+    // ink dimensions. Do not let system symbol weight change the layout.
+    private var fallbackPath: CGPath {
+        let path = UIBezierPath()
+        func bar(_ x: CGFloat, _ width: CGFloat) {
+            path.append(UIBezierPath(roundedRect: CGRect(x: x, y: 3, width: width, height: 18), cornerRadius: 0.7))
+        }
+        if self == .pause {
+            bar(5, 4)
+            bar(15, 4)
+        } else {
+            let edge: CGFloat = self == .play ? 6 : 4
+            path.move(to: CGPoint(x: edge, y: 4.25))
+            path.addQuadCurve(to: CGPoint(x: edge + 1, y: 3.66), controlPoint: CGPoint(x: edge, y: 3.08))
+            if self == .play {
+                path.addLine(to: CGPoint(x: 20.48, y: 11.4))
+                path.addQuadCurve(to: CGPoint(x: 20.48, y: 12.6), controlPoint: CGPoint(x: 21.4, y: 12))
+            } else {
+                path.addLine(to: CGPoint(x: 17, y: 10.5))
+                path.addLine(to: CGPoint(x: 17, y: 13.5))
+            }
+            path.addLine(to: CGPoint(x: edge + 1, y: 20.34))
+            path.addQuadCurve(to: CGPoint(x: edge, y: 19.75), controlPoint: CGPoint(x: edge, y: 20.92))
+            path.close()
+            if self != .play { bar(17, 3) }
+            if self == .previous { path.apply(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 24, ty: 0)) }
+        }
+        return path.cgPath
+    }
+}
 
 /// Installed only in the compact Now Playing content controller. The original
 /// stack still participates in layout, so late Add/Connect updates stay native.
@@ -81,8 +154,8 @@ final class MiniPlayerTransport: UIStackView {
             }, for: .touchUpInside)
             addArrangedSubview(button)
         }
-        setSymbol(back, "backward.end.fill", "npb_previous", size: 19)
-        setSymbol(forward, "forward.end.fill", "npb_next", size: 19)
+        setIcon(back, .previous, "npb_previous")
+        setIcon(forward, .next, "npb_next")
         for signal in [Notification.Name.spicyLyricsPlaybackStateDidChange, .eeveeMiniPlayerChanged,
                        UIApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(update), name: signal, object: nil)
@@ -90,9 +163,8 @@ final class MiniPlayerTransport: UIStackView {
     }
     required init(coder: NSCoder) { fatalError("programmatic controls only") }
 
-    private func setSymbol(_ button: UIButton, _ name: String, _ key: String, size: CGFloat) {
-        let symbol = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold))
-        button.setImage(symbol, for: .normal)
+    private func setIcon(_ button: UIButton, _ icon: MiniPlayerIcon, _ key: String) {
+        button.setImage(icon.image, for: .normal)
         button.accessibilityLabel = key.localized
     }
 
@@ -140,7 +212,7 @@ final class MiniPlayerTransport: UIStackView {
         if !native.accessibilityElementsHidden { native.accessibilityElementsHidden = true }
         if paused != live.paused {
             paused = live.paused
-            setSymbol(play, live.paused ? "play.fill" : "pause.fill", live.paused ? "npb_play" : "npb_pause", size: 22)
+            setIcon(play, live.paused ? .play : .pause, live.paused ? "npb_play" : "npb_pause")
         }
         for (button, enabled) in [(back, live.previous), (play, live.toggle), (forward, live.next)] where button.isEnabled != enabled {
             button.isEnabled = enabled

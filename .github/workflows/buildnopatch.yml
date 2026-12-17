@@ -333,6 +333,7 @@ jobs:
             ${{ runner.temp }}/qa-player-menu.png
             ${{ runner.temp }}/qa-track-menu.png
             ${{ runner.temp }}/qa-mini-player.png
+            ${{ runner.temp }}/qa-mini-player-play.png
             ${{ runner.temp }}/qa-mini-player-glass.png
             ${{ runner.temp }}/qa-availability.png
             ${{ runner.temp }}/qa-availability-screen.png

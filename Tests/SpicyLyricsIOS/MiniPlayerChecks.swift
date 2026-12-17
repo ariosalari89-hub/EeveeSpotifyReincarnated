@@ -13,6 +13,33 @@ extension Notification.Name {
 }
 
 extension QARunner {
+    // Compare the actual opaque spans, including the pause gap. Matching the
+    // image canvas alone would miss heavier symbols inside the same button.
+    private func checkMiniIcon(_ button: UIButton, _ spans: [Range<Int>], height: Int) throws {
+        guard let icon = button.image(for: .normal), icon.size == CGSize(width: 24, height: 24),
+              icon.renderingMode == .alwaysTemplate, !icon.isSymbolImage, let cg = icon.cgImage else {
+            throw QAFailure(message: "mini icon needs a 24pt template without symbol padding")
+        }
+        var pixels = [UInt8](repeating: 0, count: 72 * 72 * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: 72, height: 72,
+                                          bitsPerComponent: 8, bytesPerRow: 72 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                throw QAFailure(message: "mini icon alpha capture")
+            }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: 72, height: 72))
+        }
+        func painted(_ x: Int, _ y: Int) -> Bool { pixels[(y * 72 + x) * 4 + 3] >= 128 }
+        let center = (0..<72).filter { painted($0, 36) }
+        let expected = spans.flatMap { Array($0) }
+        let rows = (0..<72).filter { y in (0..<72).contains { painted($0, y) } }
+        guard Set(center).symmetricDifference(expected).count <= 2,
+              abs(rows.count - height) <= 2,
+              abs((rows.first ?? 0) + (rows.last ?? 0) - 71) <= 1 else {
+            throw QAFailure(message: "mini icon proportions or alignment changed for \(button.accessibilityLabel ?? "")")
+        }
+    }
+
     func testMiniPlayer() throws {
         let bridge = SpicyLyricsPlaybackBridge.shared
         let controller = UIViewController()
@@ -73,6 +100,9 @@ extension QARunner {
               buttons.allSatisfy({ $0.bounds.width >= 43.9 && $0.bounds.height >= 43.9 && $0.image(for: .normal) != nil }) else {
             throw QAFailure(message: "previous/pause/next mini-player buttons missing or too small")
         }
+        try checkMiniIcon(buttons[0], [12..<60], height: 54)
+        try checkMiniIcon(buttons[1], [15..<27, 45..<57], height: 54)
+        try checkMiniIcon(buttons[2], [12..<60], height: 54)
         let capture = UIGraphicsImageRenderer(bounds: bar.bounds).pngData { context in
             bar.layer.render(in: context.cgContext)
         }
@@ -85,6 +115,13 @@ extension QARunner {
         }
         guard buttons[1].accessibilityLabel == "Play", bridge.miniCommands == ["previous","togglePlay","next"]
         else { throw QAFailure(message: "wrong mini-player action or paused icon") }
+        try checkMiniIcon(buttons[1], [18..<63], height: 51)
+        let paused = UIGraphicsImageRenderer(bounds: bar.bounds).pngData { context in
+            bar.layer.render(in: context.cgContext)
+        }
+        try paused.write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("qa-mini-player-play.png"))
+        checks.append("Mini icon geometry passed 24pt templates, centered 18pt skips, two 4pt pause bars, 6pt gap and optically offset play")
         if #available(iOS 26.0, *) {
             GlassTabBar.extraHeight = 4
             GlassNowPlayingBar.style(container)
@@ -108,6 +145,7 @@ extension QARunner {
             }
             guard bridge.miniCommands == ["previous","togglePlay","next","previous","togglePlay","next"],
                   buttons[1].accessibilityLabel == "Pause" else { throw QAFailure(message: "wrong glass transport action") }
+            try checkMiniIcon(buttons[1], [15..<27, 45..<57], height: 54)
             let image = UIGraphicsImageRenderer(bounds: host.bounds).pngData { _ in
                 _ = host.drawHierarchy(in: host.bounds, afterScreenUpdates: true)
             }
