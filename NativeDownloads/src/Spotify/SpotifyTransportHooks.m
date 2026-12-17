@@ -124,7 +124,9 @@ NSArray *SAPInstallSpotifyTransportHooks(void) {
                             callback=^BOOL(NSData *data){prove(data);return next(data);};
                         }
                     }
-                    if(!SAPDiagnosticsEnabled()) {
+                    // Local index lookups contain personal file paths and tags.
+                    // Keep their arguments and responses out of RPC tracing.
+                    if(!SAPDiagnosticsEnabled() || [serviceName isEqual:@"spotify.local_files_esperanto.proto.LocalFiles"]) {
                         if(offline)offlineHookDepth++;
                         @try {return ((id (*)(id,SEL,id,id,id,id))original)(self,command,serviceName,methodName,payload,callback);}
                         @finally {if(offline)offlineHookDepth--;}

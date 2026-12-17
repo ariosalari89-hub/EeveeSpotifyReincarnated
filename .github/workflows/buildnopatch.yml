@@ -68,7 +68,7 @@ jobs:
         run: |
           python3 NativeDownloads/tools/port/regenerate_headers.py
           python3 NativeDownloads/tools/validate_eevee_9192.py
-      - name: Test selected and current song downloads against simulated responses
+      - name: Test the local file index and song downloads against simulated responses
         run: |
           python3 NativeDownloads/tools/test.py --fixture track_download --build-dir "$RUNNER_TEMP/song-tests" || {
             tail -65 "$RUNNER_TEMP/song-tests/track_download/output.log"

@@ -1,6 +1,9 @@
 #pragma once
 #import <Foundation/Foundation.h>
 void SAPInstallTrackDownloader(void);
+// Local Files only. Empty string means no mapping. Nil means no reliable reply.
+__attribute__((visibility("default")))
+void SAPLocalFilesLookup(NSString *method, NSString *value, void (^completion)(NSString *result));
 void SAPDownloadCurrentTrack(void (^message)(NSString *));
 void SAPDownloadSelectedTrack(NSString *uri, NSString *title, void (^message)(NSString *));
 void SAPDownloadCurrentAlbum(void (^message)(NSString *));

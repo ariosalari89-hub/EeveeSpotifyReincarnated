@@ -80,6 +80,8 @@ static unsigned journalSaw(NSString *method) {
 @end
 @interface SPTEsperantoTransportBridgeImpl : NSObject
 @property(nonatomic) unsigned scenario, queries, requests, removes;
+@property(nonatomic) unsigned localNotices, localRequests;
+@property(nonatomic, copy) NSData *localReply;
 @property(nonatomic) unsigned commandBehavior, commandCount;
 @property(nonatomic) unsigned playlistBehavior, playlistCount;
 @property(nonatomic,copy) void (^playlistLateCallback)(NSData *);
@@ -117,6 +119,18 @@ static NSData *join(NSData *a, NSData *b) { NSMutableData *d = [a mutableCopy]; 
 }
 - (id)callSingle:(NSString *)service method:(NSString *)method payload:(NSData *)payload onResponse:(void (^)(NSData *))callback {
     if ([method isEqual:@"warmup"]) return nil;
+    if ([service isEqual:@"spotify.local_files_esperanto.proto.LocalFiles"]) {
+        self.localRequests++;
+        if ([method isEqual:@"NotifyDefaultSources"]) self.localNotices++;
+        else if ([method isEqual:@"GetLocalFileUri"]) {
+            assert([SAPProtoString(SAPProtoFields(payload),1) isEqual:@"/test/one song.mp3"]);
+        } else if ([method isEqual:@"GetLocalFilePath"]) {
+            assert([SAPProtoString(SAPProtoFields(payload),1) isEqual:@"spotify:local:A:B:C:90"]);
+        } else assert([method isEqual:@"GetSources"] || [method isEqual:@"GetScannerStatus"]);
+        if (![method isEqual:@"GetLocalFileUri"] && ![method isEqual:@"GetLocalFilePath"]) assert(payload.length==0);
+        if (self.localReply) callback(self.localReply);
+        return [FakeLifetime new];
+    }
     if (self.scenario == 12) return nil; // Wrong/stale native channel: never answers.
     if([service isEqual:@"spotify.playlist_esperanto.proto.PlaylistService"]) {
         assert([method isEqual:@"SetOfflineState"]);
@@ -235,6 +249,51 @@ static void waitFor(BOOL (^condition)(void)) {
 static void reset(SPTEsperantoTransportBridgeImpl *t, unsigned scenario) {
     t.scenario = scenario; t.queries = 0; t.requested = nil; t.errorCallback = nil;
 }
+static NSString *localCall(NSString *method, NSString *value) {
+    __block BOOL done=NO;
+    __block NSString *reply;
+    SAPLocalFilesLookup(method,value,^(NSString *answer) {
+        assert([NSThread isMainThread] && !done);
+        reply=answer; done=YES;
+    });
+    waitFor(^BOOL{ return done; });
+    return reply;
+}
+static void testLocalIndex(SPTEsperantoTransportBridgeImpl *t, SPTEsperantoTransportBridgeImpl *bad) {
+    assert(!localCall(@"NotifyDefaultSources",nil) && !t.localRequests);
+    assert(!localCall(@"RemoveFolder",nil) && !localCall(@"MutateDefaultSource",nil));
+    assert(!localCall(@"GetLocalFilePath",trackURI) && !t.localRequests);
+    // Handwritten proto3 wire fixtures, independent of the production decoder.
+    // Other enabled sources do not imply Documents access.
+    t.localReply=[NSData dataWithBytes:(uint8_t[]){10,4,8,7,16,1,10,2,8,6} length:10];
+    assert([localCall(@"GetSources",nil) isEqual:@"disabled"]);
+    assert(!localCall(@"NotifyDefaultSources",nil) && !t.localNotices);
+    t.localReply=[NSData dataWithBytes:(uint8_t[]){10,4,8,6,16,1} length:6];
+    assert([localCall(@"GetSources",nil) isEqual:@"enabled"]);
+    t.localReply=[NSData dataWithBytes:(uint8_t[]){8,2} length:2];
+    assert([localCall(@"GetScannerStatus",nil) isEqual:@"busy"]);
+    assert(!localCall(@"NotifyDefaultSources",nil) && !t.localNotices);
+    t.localReply=[NSData dataWithBytes:(uint8_t[]){8,1} length:2];
+    assert([localCall(@"GetScannerStatus",nil) isEqual:@"idle"]);
+    t.localReply=NSData.data;
+    assert([localCall(@"NotifyDefaultSources",nil) isEqual:@"notified"]);
+    assert(!localCall(@"NotifyDefaultSources",nil) && t.localNotices==1 && !bad.localNotices);
+    t.localReply=SAPProtoBytes(1,[@"spotify:local:A:B:C:90" dataUsingEncoding:NSUTF8StringEncoding]);
+    assert([localCall(@"GetLocalFileUri",@"/test/one song.mp3") isEqual:@"spotify:local:A:B:C:90"]);
+    t.localReply=SAPProtoBytes(1,[@"/test/one song.mp3" dataUsingEncoding:NSUTF8StringEncoding]);
+    assert([localCall(@"GetLocalFilePath",@"spotify:local:A:B:C:90") isEqual:@"/test/one song.mp3"]);
+    t.localReply=NSData.data;
+    assert([localCall(@"GetLocalFileUri",@"/test/one song.mp3") isEqual:@""]);
+    t.localReply=[NSData dataWithBytes:(uint8_t[]){8,1} length:2];
+    assert([localCall(@"GetScannerStatus",nil) isEqual:@"idle"]);
+    t.localReply=nil;
+    assert(!localCall(@"NotifyDefaultSources",nil) && t.localNotices==2 && !bad.localNotices);
+    assert(!localCall(@"NotifyDefaultSources",nil) && t.localNotices==2);
+    t.localReply=[NSData dataWithBytes:(uint8_t[]){10,4,8} length:3];
+    assert(!localCall(@"GetSources",nil) && !localCall(@"NotifyDefaultSources",nil));
+    assert(t.localNotices==2 && !bad.localNotices);
+    puts("PASS: native local files use Documents source 6, idle-only refresh, no replay, path/URI round trip and malformed reply refusal");
+}
 int main(void) { @autoreleasepool {
     readOnlyGate=[NSCondition new];
     SAPDiagnosticsSetEnabled(true);
@@ -287,6 +346,7 @@ int main(void) { @autoreleasepool {
     assert([SAPTrackDownloadReport()[@"track_uri"] isEqual:trackURI]);
     assert([SAPTrackDownloadReport()[@"phase"] isEqual:@"completed"]);
     puts("PASS: song sheet downloads its selected URI while the other track keeps playing");
+    testLocalIndex(t,bad);
     state.track = track;
     [bad callSingle:@"" method:@"warmup" payload:NSData.data onResponse:nil]; // Unrelated calls must not replace proven channel.
     for (unsigned scenario = 1; scenario <= 11; scenario++) {

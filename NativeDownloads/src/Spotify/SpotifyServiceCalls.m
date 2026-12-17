@@ -37,6 +37,51 @@ static const double serviceTimeoutSeconds=8,streamFirstResponseTimeoutSeconds=8;
 @end
 static NSMutableSet<SAPReadOnlyCall *> *readOnlyCalls;
 
+// Spotify 9.2.2 es_local_files.proto. Keep these reads separate from
+// download commands: a working file index is not proof of an Offline route.
+static NSString *const localService = @"spotify.local_files_esperanto.proto.LocalFiles";
+static __weak id documentsEndpoint;
+static NSTimeInterval documentsChecked, idleChecked;
+
+static NSString *localReply(NSString *method, NSData *data) {
+    if (![data isKindOfClass:NSData.class] || data.length > 65536) return nil;
+    if ([method isEqual:@"NotifyDefaultSources"]) return data.length == 0 ? @"notified" : nil;
+    NSArray *fields = SAPProtoFields(data);
+    if (!fields) return nil;
+    if ([method isEqual:@"GetSources"]) {
+        NSString *state = nil;
+        for (NSDictionary *entry in fields) {
+            if ([entry[@"number"] unsignedIntValue] != 1) continue;
+            if ([entry[@"wire"] unsignedIntValue] != 2) return nil;
+            NSArray *source = SAPProtoFields(entry[@"value"]);
+            if (!source) return nil;
+            if (SAPProtoNumber(source,1,0) != 6) continue; // IOS_DOCUMENTS
+            if (state) return nil;
+            unsigned ids = 0, flags = 0;
+            for (NSDictionary *field in source) {
+                unsigned n = [field[@"number"] unsignedIntValue];
+                if ((n == 1 || n == 2) && [field[@"wire"] unsignedIntValue] != 0) return nil;
+                if (n == 1) ids++;
+                if (n == 2) flags++;
+            }
+            uint64_t enabled = SAPProtoNumber(source,2,0);
+            if (ids != 1 || flags > 1 || enabled > 1) return nil;
+            state = enabled ? @"enabled" : @"disabled";
+        }
+        return state;
+    }
+    if ([method isEqual:@"GetScannerStatus"]) {
+        uint64_t status = SAPProtoNumber(fields,1,0);
+        return fields.count == 1 ? (status == 1 ? @"idle" : status == 2 ? @"busy" : nil) : nil;
+    }
+    if (!fields.count) return @"";
+    if (fields.count != 1) return nil;
+    NSString *value = SAPProtoString(fields,1);
+    if (!value || value.length > 16384) return nil;
+    if ([method isEqual:@"GetLocalFileUri"] && value.length && ![value hasPrefix:@"spotify:local:"]) return nil;
+    return value;
+}
+
 @interface SAPReadOnlyStream : NSObject { atomic_bool _cancelled; }
 @property(nonatomic,copy) NSString *serviceName, *method;
 @property(nonatomic,strong) NSData *payload;
@@ -254,6 +299,18 @@ static void tryReadOnlyCall(SAPReadOnlyCall *call) {
                 tryReadOnlyCall(call);
                 return;
             }
+            if ([call.serviceName isEqual:localService]) {
+                NSString *result = localReply(call.method,response);
+                if (!result && [call.method isEqual:@"GetSources"]) { tryReadOnlyCall(call); return; }
+                if ([call.method isEqual:@"GetSources"] && [result isEqual:@"enabled"]) {
+                    documentsEndpoint = endpoint;
+                    documentsChecked = NSProcessInfo.processInfo.systemUptime;
+                }
+                if ([call.method isEqual:@"GetScannerStatus"] && endpoint == documentsEndpoint)
+                    idleChecked = [result isEqual:@"idle"] ? NSProcessInfo.processInfo.systemUptime : 0;
+                finishReadOnlyCall(call,response,nil);
+                return;
+            }
             SAPRememberTransport(endpoint, NO, YES);
             if(!call.commandCompletion)SAPRememberReadOnlyTransport(endpoint,call.serviceName,call.method);
             finishReadOnlyCall(call, response, nil);
@@ -271,8 +328,64 @@ static void tryReadOnlyCall(SAPReadOnlyCall *call) {
         return;
     }
     if(call.isCancelled) { finishReadOnlyCall(call,nil,nil); return; }
-    call.deadline = SAPScheduleDeadline(SAPTransportWorker(), serviceTimeoutSeconds, ^{
+    double timeout = [call.serviceName isEqual:localService] ? MIN(2.5, serviceTimeoutSeconds) : serviceTimeoutSeconds;
+    call.deadline = SAPScheduleDeadline(SAPTransportWorker(), timeout, ^{
         if (!call.finished && call.attempt == attempt) tryReadOnlyCall(call);
+    });
+}
+
+// Only the local scanner's lookups and empty change notification are exposed.
+// No service name, arbitrary messages, source edits or file operations cross
+// this boundary. An idle result is consumed by a single notification.
+void SAPLocalFilesLookup(NSString *method, NSString *value, void (^completion)(NSString *)) {
+    if (!completion) return;
+    SAPInstallTrackDownloader();
+    method = [method copy];
+    value = [value copy];
+    dispatch_async(SAPTransportWorker(), ^{
+        void (^unavailable)(void) = ^{ dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); }); };
+        BOOL sources = [method isEqual:@"GetSources"];
+        BOOL scanner = [method isEqual:@"GetScannerStatus"];
+        BOOL notify = [method isEqual:@"NotifyDefaultSources"];
+        BOOL path = [method isEqual:@"GetLocalFilePath"];
+        BOOL uri = [method isEqual:@"GetLocalFileUri"];
+        if (!(sources || scanner || notify || path || uri) ||
+            ((sources || scanner || notify) && value != nil) ||
+            ((path || uri) && (![value isKindOfClass:NSString.class] || !value.length || value.length > 16384)) ||
+            (path && ![value hasPrefix:@"spotify:local:"]) ||
+            (uri && ![value hasPrefix:@"/"] && ![value hasPrefix:@"file:///"])) {
+            unavailable(); return;
+        }
+        id endpoint = documentsEndpoint;
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        NSArray *routes;
+        if (sources) {
+            documentsEndpoint = nil; idleChecked = 0;
+            NSMutableArray *available = [SAPTransportCandidatesForRead(localService,method) mutableCopy];
+            if (endpoint && [available indexOfObjectIdenticalTo:endpoint] != NSNotFound) {
+                [available removeObjectIdenticalTo:endpoint];
+                [available insertObject:endpoint atIndex:0];
+            }
+            routes = [available copy];
+        } else {
+            if (!endpoint || now - documentsChecked > 120 ||
+                (notify && (idleChecked <= 0 || now - idleChecked > 5 || now - documentsChecked > 10))) {
+                unavailable(); return;
+            }
+            if (scanner || notify) idleChecked = 0;
+            routes = @[endpoint];
+        }
+        SAPReadOnlyCall *call = [SAPReadOnlyCall new];
+        call.serviceName = localService;
+        call.method = method;
+        call.payload = value ? SAPProtoBytes(1,[value dataUsingEncoding:NSUTF8StringEncoding]) : NSData.data;
+        call.endpoints = routes;
+        call.completion = ^(NSData *data,NSString *error) {
+            completion(error ? nil : localReply(method,data));
+        };
+        if (!readOnlyCalls) readOnlyCalls = [NSMutableSet set];
+        [readOnlyCalls addObject:call];
+        tryReadOnlyCall(call);
     });
 }
 
