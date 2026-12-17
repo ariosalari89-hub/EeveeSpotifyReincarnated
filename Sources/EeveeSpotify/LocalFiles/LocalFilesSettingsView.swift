@@ -54,8 +54,10 @@ final class LocalFilesSettingsController: UITableViewController, UIDocumentPicke
         refreshControl?.addTarget(self, action: #selector(refreshFiles), for: .valueChanged)
         observation = model.$state.sink { [weak self] state in
             guard let self = self else { return }
+            let announce = self.state.isRepairing && !state.isRepairing
             self.state = state
             self.tableView.reloadData()
+            if announce { UIAccessibility.post(notification: .announcement, argument: state.repairMessage) }
             if !state.isLoadingFiles { self.refreshControl?.endRefreshing() }
         }
         foregroundObservation = NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
@@ -69,6 +71,7 @@ final class LocalFilesSettingsController: UITableViewController, UIDocumentPicke
 
     @objc private func refreshFiles() {
         model.refreshFiles()
+        if !state.isBusy { model.index.schedule(.refresh) }
         if !model.state.isLoadingFiles { refreshControl?.endRefreshing() }
     }
 
@@ -80,7 +83,8 @@ final class LocalFilesSettingsController: UITableViewController, UIDocumentPicke
         if section == filesSection {
             return state.files.count + (state.filesError != nil || state.files.isEmpty ? 1 : 0)
         }
-        return section == 0 || (section == 1 && state.isImporting) ? 2 : (section == 2 ? state.results.count : 1)
+        if section == 0 { return 3 }
+        return section == 1 && state.isImporting ? 2 : (section == 2 ? state.results.count : 1)
     }
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -125,14 +129,17 @@ final class LocalFilesSettingsController: UITableViewController, UIDocumentPicke
             return cell
         }
         if indexPath.section == 0 {
-            let key = indexPath.row == 0 ? "local_files_import" : "local_files_open"
-            let disabled = indexPath.row == 0 && state.isBusy
-            let cell = makeCell(key.localized, identifier: key)
+            let key = ["local_files_import", "local_files_open", "local_files_repair"][indexPath.row]
+            let disabled = indexPath.row != 1 && state.isBusy
+            let detail = state.isRepairing ? "local_files_repair_checking".localized :
+                (state.repairMessage ?? "local_files_repair_hint".localized)
+            let cell = makeCell(key.localized, detail: indexPath.row == 2 ? detail : nil, identifier: key)
             cell.textLabel?.textColor = disabled ? .secondaryLabel : accent
             cell.accessibilityTraits = disabled ? [.button, .notEnabled] : .button
             cell.isUserInteractionEnabled = !disabled
             cell.selectionStyle = .default
-            cell.imageView?.image = UIImage(systemName: indexPath.row == 0 ? "square.and.arrow.down" : "music.note.list")
+            let icons = ["square.and.arrow.down", "music.note.list", "arrow.triangle.2.circlepath"]
+            cell.imageView?.image = UIImage(systemName: icons[indexPath.row])
             return cell
         }
         if indexPath.section == 1 {
@@ -212,6 +219,7 @@ final class LocalFilesSettingsController: UITableViewController, UIDocumentPicke
             return
         }
         guard indexPath.section == 0, presentedViewController == nil else { return }
+        if indexPath.row == 2 { model.repair(); return }
         if indexPath.row == 1 {
             guard let route = URL(string: "spotify:local-files") else { return }
             openURL(route) { [weak self] accepted in

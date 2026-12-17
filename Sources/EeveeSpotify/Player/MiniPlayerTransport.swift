@@ -4,6 +4,7 @@ import UIKit
 /// stack still participates in layout, so late Add/Connect updates stay native.
 final class MiniPlayerTransport: UIStackView {
     private static var key: UInt8 = 0
+    private static var installedKey: UInt8 = 0
     private weak var native: UIStackView?
     private var saved: (alpha: CGFloat, interactive: Bool, hidden: Bool)?
     private var reservation: NSLayoutConstraint?
@@ -32,8 +33,20 @@ final class MiniPlayerTransport: UIStackView {
                 view = item.superview
             }
         }
-        guard let controls = stack, controls.isDescendant(of: root) else { return }
-        attach(to: controls)
+        // A new controls stack can arrive while the old one is still retained
+        // by a transition. Retire its observer and width reservation together.
+        let previous = objc_getAssociatedObject(root, &installedKey) as? MiniPlayerTransport
+        guard let controls = stack, controls.isDescendant(of: root) else {
+            previous?.retire()
+            objc_setAssociatedObject(root, &installedKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            return
+        }
+        if previous?.native !== controls {
+            previous?.retire()
+            objc_setAssociatedObject(root, &installedKey, attach(to: controls), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        } else {
+            previous?.update()
+        }
     }
 
     @discardableResult
@@ -83,6 +96,13 @@ final class MiniPlayerTransport: UIStackView {
         button.accessibilityLabel = key.localized
     }
 
+    private func retire() {
+        restore()
+        if let native { objc_setAssociatedObject(native, &Self.key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+        native = nil
+        NotificationCenter.default.removeObserver(self)
+    }
+
     private func restore() {
         if let native, let saved {
             native.alpha = saved.alpha
@@ -99,11 +119,11 @@ final class MiniPlayerTransport: UIStackView {
         guard let native, let parent = native.superview, native.window != nil,
               native.axis == .horizontal, !native.isHidden,
               let live = SpicyLyricsPlaybackBridge.shared.miniPlayerState() else {
-            if superview != nil { restore() }
+            if saved != nil { restore() }
             return
         }
         if superview !== parent {
-            if superview != nil { restore() }
+            if saved != nil { restore() }
             saved = (native.alpha, native.isUserInteractionEnabled, native.accessibilityElementsHidden)
             parent.addSubview(self)
             let space = native.widthAnchor.constraint(greaterThanOrEqualToConstant: 132)

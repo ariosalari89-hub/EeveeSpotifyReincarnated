@@ -8,7 +8,14 @@ SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 ARCH=$(uname -m)
 xcrun clang -target "$ARCH-apple-ios17.0-simulator" -isysroot "$SDK" -fobjc-arc -fblocks \
   -ISources/EeveeSpotifyC/include -c Sources/EeveeSpotifyC/PixieArtistDownloads.m -o "$QA_DIR/pixie-actions.o"
+xcrun clang -target "$ARCH-apple-ios17.0-simulator" -isysroot "$SDK" -fobjc-arc -fblocks \
+  -ISources/EeveeSpotifyC/include -c Sources/EeveeSpotifyC/EncoreBridge.m -o "$QA_DIR/encore.o"
+# Use the shipping card, tint interception and glass material. Exclude the
+# Spotify-specific Orion registration from this UIKit test app.
+sed -e '/^import Orion$/d' -e '/^struct GlassNowPlayingBarGroup:/d' \
+  -e '/^class GlassNowPlayingBarContainerHook:/,$d' Sources/EeveeSpotify/LiquidGlass/GlassNowPlayingBar.x.swift > "$QA_DIR/GlassNowPlayingBar.swift"
 xcrun swiftc -swift-version 5 -target "$ARCH-apple-ios17.0-simulator" -sdk "$SDK" \
+  "$QA_DIR/encore.o" "$QA_DIR/GlassNowPlayingBar.swift" \
   -framework UIKit -framework WebKit -ISources/EeveeSpotifyC/include "$QA_DIR/pixie-actions.o" \
   Sources/EeveeSpotify/LiquidGlass/GlassKit.swift \
   Sources/EeveeSpotify/Player/PlayerMenu.swift \

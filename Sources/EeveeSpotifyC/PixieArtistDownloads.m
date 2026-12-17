@@ -67,6 +67,12 @@ static Method songDownloadAction(void) {
 
 BOOL EeveePixieSongActionAvailable(void) { return songDownloadAction() != NULL; }
 
+void EeveeLocalFilesLookup(NSString *method, NSString *value, void (^completion)(NSString *)) {
+    void (*lookup)(NSString *, NSString *, void (^)(NSString *)) = dlsym(RTLD_DEFAULT, "SAPLocalFilesLookup");
+    if (lookup) lookup(method, value, completion);
+    else dispatch_async(dispatch_get_main_queue(), ^{ completion(nil); });
+}
+
 static Method selectedSongAction(void) {
     Class cls = NSClassFromString(@"SAPSettingsActions");
     Method method = cls ? class_getClassMethod(cls, @selector(downloadSongWithURI:title:)) : NULL;

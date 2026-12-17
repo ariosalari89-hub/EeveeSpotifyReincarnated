@@ -29,6 +29,8 @@ BOOL EeveePixieSongActionAvailable(void);
 BOOL EeveePixieShowSongDownload(void);
 BOOL EeveePixieSelectedSongAvailable(void);
 BOOL EeveePixieDownloadSelectedSong(NSString *uri, NSString *title);
+void EeveeLocalFilesLookup(NSString *method, NSString *_Nullable value,
+                           void (^completion)(NSString *_Nullable result));
 NSString *EeveePixieStartupSummary(void);
 UIViewController *_Nullable EeveePixieMakeDownloadsController(void);
 void EeveePixieFetchLyricsMetadata(NSString *trackURI, void (^completion)(NSDictionary *_Nullable metadata));

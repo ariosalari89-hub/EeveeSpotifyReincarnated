@@ -84,7 +84,8 @@ enum GlassNowPlayingBar {
         let now = Styled(frame: frame, artwork: fit?.cached, options: options)
         // `cached` is the placed rect (origin and size). `held` is false when that scale is missing,
         // including after Spotify lays the art back out to the edge without changing bounds.
-        if now == styled, fit?.held != false, let pane, pane.superview === host, host.subviews.first === pane, pane.frame == frame,
+        if now == styled, fit?.held != false, card.clipsToBounds, artwork?.clipsToBounds != false,
+           let pane, pane.superview === host, host.subviews.first === pane, pane.frame == frame,
            card.layer.cornerRadius == card.bounds.height / 2, artwork.map({ $0.layer.cornerRadius == artworkRadius($0) }) != false {
             GlassKit.tint(pane, tint)
             return
@@ -270,6 +271,7 @@ enum GlassNowPlayingBar {
         var queue = card.subviews
         while !queue.isEmpty {
             let view = queue.removeFirst()
+            if view is MiniPlayerTransport || view.isHidden || view.alpha == 0 { continue }
             queue += view.subviews
             let size = view.bounds.size
             guard size.width >= 24, size.height >= 24 else { continue }

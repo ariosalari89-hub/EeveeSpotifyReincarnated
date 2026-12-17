@@ -19,6 +19,7 @@ xcrun swiftc -swift-version 5 -framework AVFoundation -framework ImageIO \
   Sources/EeveeSpotify/LocalFiles/LocalAudioArtworkService.swift \
   Sources/EeveeSpotify/LocalFiles/LocalAudioArtworkDiagnostics.swift \
   Tests/LocalAudioImport/main.swift Tests/LocalAudioImport/LibraryChecks.swift \
+  Tests/LocalAudioImport/RepairChecks.swift \
   Tests/LocalAudioImport/ArtworkChecks.swift Tests/LocalAudioImport/ArtworkServiceChecks.swift \
   Tests/LocalAudioImport/DiagnosticExportChecks.swift -o "$QA_DIR/local-audio-tests"
 "$QA_DIR/local-audio-tests" 2>&1 | tee "${RUNNER_TEMP:-/tmp}/local-audio-result.txt"

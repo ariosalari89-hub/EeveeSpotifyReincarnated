@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Darwin
 
 enum LocalAudioLibraryFailure: String, Error {
     case cannotRead = "local_files_load_failed"
@@ -29,6 +30,12 @@ final class LocalAudioLibrary {
     }
 
     func files() throws -> [LocalAudioFile] {
+        try candidates().compactMap(entry).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    // Enumerate names before opening assets. Automatic maintenance inspects
+    // only a bounded portion of a large library each time the app resumes.
+    func candidates() throws -> [URL] {
         let manager = FileManager.default
         guard manager.fileExists(atPath: directory.path) else { return [] }
         guard let attributes = try? manager.attributesOfItem(atPath: directory.path),
@@ -37,7 +44,7 @@ final class LocalAudioLibrary {
         }
         let urls = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
                                                    options: [.skipsHiddenFiles])
-        return urls.compactMap(entry).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return urls.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     func file(at url: URL) -> LocalAudioFile? {
@@ -105,6 +112,30 @@ final class LocalAudioLibrary {
               current.fileURL.resolvingSymlinksInPath() == file.fileURL.resolvingSymlinksInPath() else {
             throw LocalAudioLibraryFailure.changed
         }
+    }
+
+    /// A manual repair can make a *confirmed* missing entry visible to
+    /// change-based scanners. Only update mtime on the actual imported copy.
+    /// Never rename, replace, truncate, copy or remove a file for a rescan.
+    func signalChange(_ file: LocalAudioFile) -> Bool {
+        var signalled = false
+        var error: NSError?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: file.fileURL, options: [], error: &error) { url in
+            guard self.file(at: url) == file else { return }
+            let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { return }
+            defer { close(fd) }
+            var st = stat()
+            guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_nlink == 1,
+                  "\(st.st_dev):\(st.st_ino)" == file.id, st.st_size == file.size,
+                  self.file(at: url) == file else { return }
+            var now = timeval()
+            guard gettimeofday(&now, nil) == 0, now.tv_sec > st.st_mtimespec.tv_sec else { return }
+            let access = timeval(tv_sec: st.st_atimespec.tv_sec, tv_usec: Int32(st.st_atimespec.tv_nsec / 1_000))
+            let times = [access, now]
+            signalled = times.withUnsafeBufferPointer { futimes(fd, $0.baseAddress) == 0 }
+        }
+        return signalled && error == nil
     }
 
     func remove(_ file: LocalAudioFile) throws {

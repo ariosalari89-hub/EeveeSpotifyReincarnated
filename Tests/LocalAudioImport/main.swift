@@ -224,6 +224,7 @@ do {
         print("PASS: encoded URL path aliases cannot escape the native song source")
     }
     try runLocalAudioLibraryChecks()
+    try runLocalRepairChecks()
     try runLocalAudioArtworkChecks()
     try runLocalAudioArtworkServiceChecks()
     try runArtworkDiagnosticExportChecks()

@@ -107,7 +107,7 @@ final class LocalAudioArtworkService {
     }
 }
 
-private struct LocalTrackIdentity {
+struct LocalTrackIdentity {
     let artist: String
     let album: String
     let title: String

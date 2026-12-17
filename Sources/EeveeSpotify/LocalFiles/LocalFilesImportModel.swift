@@ -14,7 +14,9 @@ final class LocalFilesImportModel: ObservableObject {
         var filesError: String?
         var changingFileID: String?
         var fileOperation: String?
-        var isBusy: Bool { isImporting || changingFileID != nil }
+        var isRepairing = false
+        var repairMessage: String?
+        var isBusy: Bool { isImporting || changingFileID != nil || isRepairing }
     }
 
     static let shared = LocalFilesImportModel(directory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first)
@@ -22,12 +24,26 @@ final class LocalFilesImportModel: ObservableObject {
     @Published private(set) var state = State()
     private let importer: LocalAudioImporter?
     private let library: LocalAudioLibrary?
+    let index: LocalAudioIndexRepair
     private let queue = DispatchQueue(label: "EeveeSpotify.local-audio-import", qos: .userInitiated)
     private var activeCancellation: LocalAudioImportCancellation?
 
     init(directory: URL?) {
         importer = directory.map { LocalAudioImporter(directory: $0) }
         library = directory.map { LocalAudioLibrary(directory: $0) }
+        index = LocalAudioIndexRepair(library: library)
+    }
+
+    func repair() {
+        precondition(Thread.isMainThread)
+        guard !state.isBusy else { return }
+        state.isRepairing = true
+        index.schedule(.manual) { [weak self] report in
+            guard let self = self else { return }
+            self.state.repairMessage = report.text
+            self.state.isRepairing = false
+            self.refreshFiles()
+        }
     }
 
     func refreshFiles() {
@@ -54,13 +70,16 @@ final class LocalFilesImportModel: ObservableObject {
                 completion: @escaping (Result<Void, LocalAudioLibraryFailure>) -> Void) {
         precondition(Thread.isMainThread)
         guard !state.isBusy else { completion(.failure(.busy)); return }
+        index.cancel()
+        state.repairMessage = nil
         state.changingFileID = file.id
         state.fileOperation = "local_files_renaming"
         queue.async { [self] in
             let result: Result<Void, LocalAudioLibraryFailure>
             do {
                 guard let library = library else { throw LocalAudioLibraryFailure.cannotRename }
-                _ = try library.rename(file, toStem: stem)
+                let renamed = try library.rename(file, toStem: stem)
+                DispatchQueue.main.async { self.index.schedule(.imported, preferred: [renamed.fileURL]) }
                 result = .success(())
             } catch { result = .failure((error as? LocalAudioLibraryFailure) ?? .cannotRename) }
             DispatchQueue.main.async { [self] in
@@ -75,6 +94,8 @@ final class LocalFilesImportModel: ObservableObject {
     func remove(_ file: LocalAudioFile, completion: @escaping (Result<Void, LocalAudioLibraryFailure>) -> Void) {
         precondition(Thread.isMainThread)
         guard !state.isBusy else { completion(.failure(.busy)); return }
+        index.cancel()
+        state.repairMessage = nil
         state.changingFileID = file.id
         state.fileOperation = "local_files_removing"
         queue.async { [self] in
@@ -96,6 +117,8 @@ final class LocalFilesImportModel: ObservableObject {
     func importSelection(_ urls: [URL]) {
         precondition(Thread.isMainThread)
         guard !state.isBusy, !urls.isEmpty else { return }
+        index.cancel()
+        state.repairMessage = nil
         let cancellation = LocalAudioImportCancellation()
         activeCancellation = cancellation
         state.isImporting = true
@@ -125,6 +148,8 @@ final class LocalFilesImportModel: ObservableObject {
                 state.progress = LocalAudioImportProgress(completedFiles: urls.count, totalFiles: urls.count)
                 state.results = results
                 refreshFiles()
+                let imported = results.compactMap(\.fileURL)
+                if !imported.isEmpty { index.schedule(.imported, preferred: imported) }
             }
         }
     }
